@@ -6,6 +6,7 @@ import { globe } from "./globe.js";
 const $ = (id) => document.getElementById(id);
 const look = globe($("globe"));
 const AGAIN = "front-door-again";
+let faceFailed = false;
 
 function say(text, state = "ready") {
   $("line").textContent = text;
@@ -38,7 +39,12 @@ async function welcome() {
 $("password-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const answer = await during("One moment", () => ask("login", { password: $("password").value }));
-  if (answer.ok) { $("password").value = ""; await welcome(); return; }
+  if (answer.ok) {
+    $("password").value = "";
+    if (faceFailed) remembered.key = false;                              // the key may be gone here: offer a new one
+    await welcome();
+    return;
+  }
   say(answer.status === 401 ? "That did not work. Try again." : answer.value.error, "wrong");
   $("password").value = "";
   $("password").focus();
@@ -47,6 +53,7 @@ $("password-form").addEventListener("submit", async (event) => {
 $("face").addEventListener("click", async () => {
   const answer = await during("Look at your phone", showFace);
   if (answer.ok) { remembered.key = true; goOn(); return; }
+  faceFailed ||= answer.status === 401;
   say(answer.status === 401 ? "That did not work. Try again, or use the password." : answer.value.error, "wrong");
 });
 

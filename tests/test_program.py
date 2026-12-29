@@ -175,6 +175,42 @@ def test_behind_tailscale_on_the_socket_the_right_name_opens_and_others_do_not(o
     assert ask(Host="localhost", X_Forwarded_Host="agent.example.org") == 400, "nobody without an address"
 
 
+def test_a_burst_of_visitors_is_not_turned_away(on_socket):
+    """While the door is busy for a moment, Linux keeps the new ones for it."""
+    on_socket.command("setup")
+    on_socket.start()
+    on_socket.running.send_signal(signal.SIGSTOP)
+    waiting = []
+    try:
+        for _ in range(800):
+            one = socket.socket(socket.AF_UNIX)
+            one.setblocking(False)
+            one.connect(str(on_socket.socket))
+            waiting.append(one)
+    finally:
+        on_socket.running.send_signal(signal.SIGCONT)
+        for one in waiting:
+            one.close()
+    assert "The door answers" in on_socket.command("status").stdout
+
+
+def test_a_new_set_up_says_so_when_it_cannot_shut_the_running_door(on_socket, tmp_path):
+    """The file is damaged, but the door still has the old one open: whoever is inside would stay inside."""
+    on_socket.command("setup")
+    on_socket.start()
+    file = tmp_path / "data" / "door.sqlite3"
+    copy = tmp_path / "damaged"
+    copy.write_bytes(b"broken" * 1000)
+    copy.replace(file)
+    refused = on_socket.command("setup", "--again")
+    assert (
+        refused.returncode == 1 and "stop front-door" in refused.stderr and "#set-up=" not in refused.stdout
+    )
+    assert not list((tmp_path / "data").glob("door.damaged-*"))
+    on_socket.end()
+    assert "#set-up=" in on_socket.command("setup", "--again").stdout
+
+
 def test_a_second_door_does_not_take_the_place_of_the_first(on_socket):
     on_socket.command("setup")
     on_socket.start()

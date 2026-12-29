@@ -62,11 +62,13 @@ class Door:
         if self._settings.port is None:
             path = self._settings.socket
             clear(path)
-            server = await asyncio.start_unix_server(self._connected, path, limit=MOST_HEAD_BYTES)
+            server = await asyncio.start_unix_server(
+                self._connected, path, limit=MOST_HEAD_BYTES, backlog=MOST_CONNECTIONS
+            )
             path.chmod(0o600)
             return server
         return await asyncio.start_server(
-            self._connected, "127.0.0.1", self._settings.port, limit=MOST_HEAD_BYTES
+            self._connected, "127.0.0.1", self._settings.port, limit=MOST_HEAD_BYTES, backlog=MOST_CONNECTIONS
         )
 
     async def stop(self) -> None:

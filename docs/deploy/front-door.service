@@ -19,7 +19,7 @@ TimeoutStopSec=10
 # one hash of a password takes 128 MB, and one is made at a time
 MemoryMax=768M
 TasksMax=64
-LimitNOFILE=4096
+LimitNOFILE=16384
 CPUWeight=200
 UMask=0077
 NoNewPrivileges=true

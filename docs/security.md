@@ -67,6 +67,8 @@ The tests in `tests/` repeat the rest at every change, in a real Chrome where th
 - Sixty false codes pushed a stranger's successful login out of the list that the owner sees. Who came in now stands apart from who tried, and `status` and the voice ask "Was that you?" when an address that guessed logs in afterwards.
 - A passkey answer with 11,000 brackets caused an unexpected error (500) and a long entry in the log.
 
+**Third round, over the socket:** no way in. Repaired: `setup --again` with a damaged file did not shut out who was inside while the door ran, and did not say so; now it refuses until the door is stopped. A burst of visitors was refused at the socket. A device whose key had been taken away was never offered a new one.
+
 ## What nobody has tried yet
 - A real iPhone: Face ID, the password manager, the app from the home screen.
 - Cloudflare itself with bad intent. The real `cloudflared` 2025.9.1 was tried without the internet (`evaluation/behind_cloudflared.py`): strangers, the owner, 5 MB of sound, events, limits by address, and a door that is killed. Caddy as well.

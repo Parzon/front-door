@@ -121,8 +121,15 @@ def _set_up(settings: Settings, again: bool, now: float) -> int:
     except StoreError:
         if not again:
             raise
-        put_aside(settings.data, str(int(now)))
-        house = House(settings, now)
+        try:
+            with only_one(
+                settings.data
+            ):  # a door that runs keeps the old file open, and everybody in it inside
+                put_aside(settings.data, str(int(now)))
+                house = House(settings, now)
+        except PlaceError as error:
+            why = "The file is damaged, and the door that runs still uses it. Stop it first, then do this again:"
+            raise PlaceError(f"{why}\n  systemctl --user stop front-door") from error
     try:
         if house.owner.is_set_up and not again:
             print(

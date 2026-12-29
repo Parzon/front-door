@@ -108,6 +108,33 @@ def test_a_question_that_ran_out_does_not_make_the_key_forgotten(door, browser):
     chrome.until(IN)
 
 
+def test_a_device_whose_key_is_gone_is_offered_a_new_one(door, browser):
+    door.set_up()
+    first = browser()
+    first.open(f"{ORIGIN}/")
+    log_in(first)
+    first.click(ID.format("add"))
+    first.until(IN)
+    door.set_up()  # everything new, and another device has a key
+    second = browser()
+    second.open(f"{ORIGIN}/")
+    log_in(second)
+    second.click(ID.format("add"))
+    second.until(IN)
+    first.open(f"{ORIGIN}/")
+    first.until(LOGIN)
+    first.click(ID.format("face"))
+    first.until("document.getElementById('line').textContent.startsWith('That did not work')")
+    log_in(first)
+    first.click(ID.format("add"))
+    first.until(IN)
+    first.open(f"{ORIGIN}/front-door/")
+    first.click(ID.format("leave"))
+    first.until(LOGIN)
+    first.click(ID.format("face"))
+    first.until(IN)
+
+
 def test_a_wrong_password_is_said_and_the_right_one_leads_on(door, browser):
     door.set_up()
     chrome = browser(looks=False)
