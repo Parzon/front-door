@@ -47,7 +47,7 @@ def test_opening_it_twice_changes_nothing(tmp_path):
     one = Store(tmp_path)
     Record(one).add("set-up", 1.0)
     two = Store(tmp_path)
-    assert [event.kind for event in Record(two).since(0)] == ["set-up"]
+    assert [event.kind for event in Record(two).came(0)] == ["set-up"]
     one.close()
     two.close()
 

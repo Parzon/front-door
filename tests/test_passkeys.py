@@ -6,6 +6,7 @@ from dataclasses import replace
 import pytest
 from authenticator import PRESENT, Phone
 from door import HOST, ORIGIN, PASSWORD
+from fido2.utils import websafe_encode
 
 
 @pytest.fixture
@@ -96,6 +97,7 @@ def test_a_broken_answer_stays_outside(door, phone, known):
         ("authenticatorData", "AA"),
         ("clientDataJSON", "e30"),
         ("clientDataJSON", "%%%"),
+        ("clientDataJSON", websafe_encode(b"[" * 11000)),
     ):
         assert log_in(door, phone, change(part, value), address="198.51.100.2").status == 401
     assert log_in(door, phone).status == 200

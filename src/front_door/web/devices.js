@@ -26,7 +26,7 @@ async function load() {
   const answer = await ask("devices");
   if (answer.status === 401) { location.reload(); return; }
   if (!answer.ok) { say(answer.value.error, true); return; }
-  const { devices, events, keys } = answer.value;
+  const { devices, came, tried, keys } = answer.value;
   $("devices").replaceChildren(...devices.map((one) => {
     const small = `Since ${at(one.since)}, last used ${at(one.used)}, from ${one.address}`;
     if (one.is_this) return item(`${one.device} (this one)`, small);
@@ -37,8 +37,11 @@ async function load() {
     button.addEventListener("click", async () => { button.disabled = true; await ask("end", { id: one.id }); await load(); });
     return item(one.device, small, button);
   }));
-  $("events").replaceChildren(...events.map((one) => item(
-    `${one.text}${one.times > 1 ? `, ${one.times} times` : ""}`, [at(one.at), one.device, one.address].filter(Boolean).join(", "))));
+  for (const [id, events] of [["came", came], ["tried", tried]]) {
+    $(id).replaceChildren(...(events.length ? events.map((one) => item(
+      `${one.text}${one.times > 1 ? `, ${one.times} times` : ""}`, [at(one.at), one.device, one.address].filter(Boolean).join(", ")))
+      : [item("Nothing", "")]));
+  }
   $("add").hidden = (keys > 0 && remembered.key) || !(await canLook());
 }
 

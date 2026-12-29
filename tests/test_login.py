@@ -225,8 +225,9 @@ def test_the_record_says_what_happened_and_no_secret(door, tmp_path):
     cookie = door.set_up()
     for _ in range(7):
         door.post("login", {"password": "my-guess-of-today"})
-    events = door.post("devices", {}, cookie).json["events"]
-    told = {one["text"]: one["times"] for one in events}
+    shown = door.post("devices", {}, cookie).json
+    assert [one["text"] for one in shown["came"]][:1] == ["Logged in with the password"]
+    told = {one["text"]: one["times"] for one in shown["tried"]}
     assert (
         told["Wrong password"] == 5
         and told["Address blocked for a while"] == 1
@@ -239,19 +240,26 @@ def test_the_record_says_what_happened_and_no_secret(door, tmp_path):
     assert (tmp_path / "data").stat().st_mode & 0o777 == 0o700
 
 
-def test_a_flood_of_strangers_does_not_fill_the_disk(door):
+def test_a_flood_of_strangers_neither_fills_the_disk_nor_hides_a_login(door):
     house = door.house()
+    house.record.add("login-password", door.clock(), "192.0.2.66", "Linux, Chrome")
+    house.record.add("set-up-begun", door.clock())
     for i in range(1000):
         house.record.add("wrong-password", door.clock(), f"2001:db8:{i:x}::/64")
-    assert len(house.record.since(0, most=5000)) == 201
+    assert len(house.record.tried(0)) == 201
     for i in range(1000):
         house.record.add("wrong-passkey", door.clock(), f"2001:db8:{i:x}::/64")
     door.clock.now += 10
     house.record.add("wrong-passkey", door.clock(), "203.0.113.7")
-    events = house.record.since(0, most=5000)
+    house.record.add("renamed", door.clock())
+    tried, came = house.record.tried(0), house.record.came(0)
     house.close()
-    assert len(events) == 202
-    assert sum(one.times for one in events) == 2001, "every one is counted"
+    assert len(tried) == 202 and sum(one.times for one in tried) == 2001, "every one is counted"
+    assert [(one.kind, one.address) for one in came] == [
+        ("renamed", ""),
+        ("set-up-begun", ""),
+        ("login-password", "192.0.2.66"),
+    ]
 
 
 def test_login_needs_our_own_page(door):

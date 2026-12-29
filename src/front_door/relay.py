@@ -52,7 +52,9 @@ async def relay(
         status, headers = await _send(wire, reader, writer, patience, may_go_on)
         length = _length(head, status, headers)
         asks = status == 403 and any(name == NEEDS_LOGIN for name, _ in headers)
-        await wire.write(answer_bytes(status, headers, (*extra, (MARK, "confirm" if asks else "in")), length))
+        ends = (("Connection", "close"),) if wire.left else ()
+        mine = (*extra, (MARK, "confirm" if asks else "in"), *ends)
+        await wire.write(answer_bytes(status, headers, mine, length))
         if head.method != "HEAD" and status not in (204, 304):
             await _answer(reader, wire, length, patience, may_go_on)
     finally:

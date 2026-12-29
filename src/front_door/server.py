@@ -20,7 +20,8 @@ from front_door.visitor import visitor_of
 from front_door.wire import SMALL, Patience, Wire
 
 MOST_CONNECTIONS = 1500
-MOST_STRANGERS_WRITING, MOST_WRITING_FROM_ONE = 512, 8
+"""When there are more, the connection that has served no session for the longest time makes room."""
+
 MOST_AT_ONCE_PER_SESSION = 128
 MOST_BODY_BYTES = 30_000_000
 """What the speech service takes: five minutes of sound."""
@@ -46,8 +47,9 @@ class Door:
         self._strangers = Allowance(at_once=120, per_second=2)
         self._owners = Allowance(at_once=1200, per_second=30)
         self._running: Counter[int] = Counter()
-        self._writing: Counter[str] = Counter()
         self._connections: set[asyncio.Task[None]] = set()
+        self._loose: dict[asyncio.Task[None], None] = {}
+        """Those that serve no session at the moment, the oldest first."""
         paths = [service.path for service in self._settings.services if service.path != "/"]
         self._places: Headers = tuple((f"{MARK}-{path.strip('/').title()}", path) for path in paths)
         is_https = self._settings.origin.startswith("https:")
@@ -68,10 +70,9 @@ class Door:
     async def _connected(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         task = asyncio.current_task()
         assert task
-        if len(self._connections) >= MOST_CONNECTIONS:
-            writer.close()
-            return
+        self._make_room()
         self._connections.add(task)
+        self._loose[task] = None
         wire = Wire(reader, writer, self._patience)
         try:
             while await self._one(wire):
@@ -80,9 +81,20 @@ class Door:
         except (ConnectionError, TimeoutError, SessionEndedError):
             writer.transport.abort()
         except asyncio.CancelledError:
-            writer.transport.abort()  # the service stops: this task ends here
+            writer.transport.abort()  # the service stops, or somebody else needs the place: this task ends here
         finally:
             self._connections.discard(task)
+            self._loose.pop(task, None)
+
+    def _make_room(self) -> None:
+        """End the oldest connection without a session when there are too many. Somebody who sends half a request and
+        waits is always older than the owner, who sends a whole one."""
+        if len(self._connections) < MOST_CONNECTIONS or not self._loose:
+            return
+        oldest = next(iter(self._loose))
+        del self._loose[oldest]
+        self._connections.discard(oldest)
+        oldest.cancel()
 
     async def _one(self, wire: Wire) -> bool:
         """Answer one request. True when the connection may bring another one."""
@@ -93,24 +105,25 @@ class Door:
             wire.wants_body = head.method != "HEAD"
             wire.left = body_length(head)
             await self._route(head, wire)
-            return (head.get("connection") or "").lower() != "close" and await wire.skip_body()
-        except RefusedError as error:
-            await self._json(wire, error.status, {"error": str(error)}, mark="refused", closes=True)
+            return (head.get("connection") or "").lower() != "close" and not wire.left
         except (ConnectionError, TimeoutError, SessionEndedError):
             raise
+        except RefusedError as error:
+            await self._give_up(wire, error.status, str(error))
         except sqlite3.Error:
             log.exception("the file of the door cannot be used: nobody gets in")
-            await self._json(wire, 503, {"error": "Try again later."}, mark="refused", closes=True)
+            await self._give_up(wire, 503, "Try again later.")
         except Exception:
             log.exception("unexpected error while answering a request")
-            await self._json(
-                wire,
-                500,
-                {"error": "Something went wrong. See the log of the service."},
-                mark="refused",
-                closes=True,
-            )
+            await self._give_up(wire, 500, "Something went wrong. See the log of the service.")
         return False
+
+    async def _give_up(self, wire: Wire, status: int, why: str) -> None:
+        """Say why, as the last thing on this connection. When an answer has begun already, only end it."""
+        if wire.has_answered:
+            raise ConnectionResetError("the answer cannot be finished")
+        wire.is_last = True
+        await self._json(wire, status, {"error": why}, mark="refused")
 
     async def _route(self, head: Head, wire: Wire) -> None:
         now = self._clock()
@@ -136,10 +149,22 @@ class Door:
             await self._stranger(head, wire)
         else:
             assert token
-            cookie: Headers = ()
+            task = asyncio.current_task()
+            assert task
+            self._loose.pop(task, None)
+            try:
+                await self._inside(head, wire, session, self._renew(token, session, address, now))
+            finally:
+                self._loose[task] = None
+
+    def _renew(self, token: str, session: Session, address: str, now: float) -> Headers:
+        """The cookie for another 30 days, once an hour. A disk that takes no writes does not shut the owner out."""
+        try:
             if self._house.sessions.used(session, address, now):
-                cookie = (("Set-Cookie", renewed_cookie(token, session, now)),)
-            await self._inside(head, wire, session, cookie)
+                return (("Set-Cookie", renewed_cookie(token, session, now)),)
+        except sqlite3.Error as error:
+            log.warning("the use of a session could not be written down: %s", error)
+        return ()
 
     async def _stranger(self, head: Head, wire: Wire) -> None:
         """The same for every address, whether there is something behind it or not. The status is 401, so that the
@@ -202,7 +227,7 @@ class Door:
     async def _ask_desk(self, head: Head, wire: Wire, address: str, token: str | None) -> None:
         if (head.get("content-type") or "").partition(";")[0].strip().lower() != "application/json":
             raise RefusedError(415, "the body must be JSON")
-        body = await (wire.small_body(wire.left) if token else self._body_of_stranger(wire, address))
+        body = await wire.small_body(wire.left)
         session = self._house.sessions.find(token, self._clock())  # the body may have taken seconds
         visit = Visit(address, device_of(head.get("user-agent") or ""), session)
         reply = await self._desk.answer(head.path, visit, body)
@@ -212,18 +237,6 @@ class Door:
             await self._json(wire, 404, {"error": "Nothing is here."})
         else:
             await self._stranger(head, wire)
-
-    async def _body_of_stranger(self, wire: Wire, address: str) -> bytes:
-        """Few at a time, so that slow senders cannot take the login from the owner."""
-        if self._writing[address] >= MOST_WRITING_FROM_ONE or self._writing.total() >= MOST_STRANGERS_WRITING:
-            raise RefusedError(503, "Try again in a moment.")
-        self._writing[address] += 1
-        try:
-            return await wire.small_body(wire.left)
-        finally:
-            self._writing[address] -= 1
-            if not self._writing[address]:
-                del self._writing[address]
 
     async def _reply(self, wire: Wire, reply: Reply) -> None:
         more: list[tuple[str, str]] = []
@@ -244,18 +257,9 @@ class Door:
         await self._send(wire, status, page.content_type, page.body, cookie, cache, mark)
 
     async def _json(
-        self,
-        wire: Wire,
-        status: int,
-        value: object,
-        headers: Headers = (),
-        mark: str = "in",
-        closes: bool = False,
+        self, wire: Wire, status: int, value: object, headers: Headers = (), mark: str = "in"
     ) -> None:
-        body = json.dumps(value).encode("ascii")
-        await self._send(
-            wire, status, JSON, body, headers + ((("Connection", "close"),) if closes else ()), mark=mark
-        )
+        await self._send(wire, status, JSON, json.dumps(value).encode("ascii"), headers, mark=mark)
 
     async def _send(
         self,
@@ -279,6 +283,7 @@ class Door:
             ("Cross-Origin-Opener-Policy", "same-origin"),
             ("Permissions-Policy", "camera=(), geolocation=(), microphone=()"),
             (MARK, mark),
+            *((("Connection", "close"),) if wire.left or wire.is_last else ()),
             *(self._places if mark == "in" else ()),
             *self._https,
         )

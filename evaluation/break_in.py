@@ -178,7 +178,7 @@ def guessing(door: Running, cookie: str) -> None:
 def slow_ones(door: Running, cookie: str) -> None:
     """Slow heads, slow bodies, and readers that do not read, while the owner goes on."""
     held = []
-    for i in range(1000):
+    for i in range(2000):
         one = socket.create_connection(("127.0.0.1", door.port))
         address = f"198.18.{i // 250}.{i % 250}"
         kind = i % 3
@@ -197,7 +197,7 @@ def slow_ones(door: Running, cookie: str) -> None:
         assert door.ask("GET", "/", headers={"Cookie": cookie}).status == 200
         times.append(time.monotonic() - began)
     tell(
-        "1000 slow senders at once",
+        "2000 slow senders at once",
         f"the owner waits {sorted(times)[25] * 1000:.1f} ms, at most {max(times) * 1000:.1f} ms",
         max(times) < 1,
     )
@@ -214,7 +214,7 @@ def slow_ones(door: Running, cookie: str) -> None:
         except OSError:
             closed += 1
         one.close()
-    tell("are they cut off after 12 seconds", f"{closed} of 1000", closed == 1000)
+    tell("are they cut off after 12 seconds", f"{closed} of 2000", closed == 2000)
 
 
 def writes_by_strangers(door: Running, cookie: str, rounds: int) -> None:

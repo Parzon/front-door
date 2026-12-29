@@ -192,17 +192,23 @@ class Desk:
             }
             for one in house.sessions.all(now)
         ]  # fmt: skip
-        events = [
-            {
-                "at": one.at,
-                "text": KINDS[one.kind],
-                "address": one.address,
-                "device": one.device,
-                "times": one.times,
-            }
-            for one in house.record.since(now - SHOWN_SECONDS, most=50)
-        ]
-        return Reply(200, {"devices": devices, "events": events, "keys": house.passkeys.count()})
+        came, tried = (
+            [
+                {
+                    "at": one.at,
+                    "text": KINDS[one.kind],
+                    "address": one.address,
+                    "device": one.device,
+                    "times": one.times,
+                }
+                for one in events
+            ]
+            for events in (
+                house.record.came(now - SHOWN_SECONDS, 50),
+                house.record.tried(now - SHOWN_SECONDS, 50),
+            )
+        )
+        return Reply(200, {"devices": devices, "came": came, "tried": tried, "keys": house.passkeys.count()})
 
     async def _end(self, visit: Visit, values: dict[str, Any]) -> Reply:
         number = values.get("id")

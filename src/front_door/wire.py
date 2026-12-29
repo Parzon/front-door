@@ -55,6 +55,10 @@ class Wire:
         self.wants_body = True
         """False for a HEAD: a body in its answer would be taken for the beginning of the next answer."""
 
+        self.has_answered = False
+        """Whether something was sent for the present request: then no other answer may follow."""
+        self.is_last = False
+
     async def next_head(self) -> Head | None:
         """The next request; None when there is no other one. Raises RefusedError."""
         try:
@@ -63,6 +67,7 @@ class Wire:
             return None
         if not first:
             return None
+        self.left, self.has_answered = 0, False
         try:
             async with asyncio.timeout(self.patience.head):
                 rest = await self._reader.readuntil(b"\r\n\r\n")
@@ -103,15 +108,9 @@ class Wire:
             self.left -= len(piece)
             yield piece
 
-    async def skip_body(self) -> bool:
-        """Read a small rest of the body and forget it. False when it is too much: then the connection must end."""
-        if self.left > SMALL:
-            return False
-        await self.small_body(self.left)
-        return True
-
     async def write(self, data: bytes) -> None:
         """Send, and wait until most of it has gone. Raises ConnectionError or TimeoutError."""
+        self.has_answered = True
         self._writer.write(data)
         async with asyncio.timeout(self.patience.write):
             await self._writer.drain()

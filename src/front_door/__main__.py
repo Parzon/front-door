@@ -63,7 +63,8 @@ def _state(house: House, now: float, answers: bool | None = None) -> State:
         house.sessions.all(now),
         house.tries.blocked(now),
         house.tries.closed_until(now),
-        house.record.since(now - LOOK_BACK_SECONDS),
+        house.record.came(now - LOOK_BACK_SECONDS),
+        house.record.tried(now - LOOK_BACK_SECONDS),
         answers,
     )
 
