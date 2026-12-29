@@ -153,6 +153,28 @@ def test_on_its_socket_the_door_takes_no_port_and_shares_with_nobody(on_socket):
     )
 
 
+def test_behind_tailscale_on_the_socket_the_right_name_opens_and_others_do_not(on_socket):
+    """Requests as Tailscale 1.104 sends them to a socket: Host is localhost, the rest it writes itself."""
+    on_socket.config.write_text('visitor_header = "x-forwarded-for"\n' + on_socket.config.read_text())
+    on_socket.command("setup")
+    on_socket.start()
+
+    def ask(**headers):
+        connection = http.client.HTTPConnection("localhost")
+        connection.sock = socket.socket(socket.AF_UNIX)
+        connection.sock.connect(str(on_socket.socket))
+        connection.request(
+            "GET", "/", headers={name.replace("_", "-"): value for name, value in headers.items()}
+        )
+        return connection.getresponse().status
+
+    real = {"Host": "localhost", "X_Forwarded_For": "203.0.113.7", "X_Forwarded_Proto": "https"}
+    assert ask(**real, X_Forwarded_Host="agent.example.org") == 401
+    assert ask(**real, X_Forwarded_Host="evil.example") == 403
+    assert ask(**real) == 403
+    assert ask(Host="localhost", X_Forwarded_Host="agent.example.org") == 400, "nobody without an address"
+
+
 def test_a_second_door_does_not_take_the_place_of_the_first(on_socket):
     on_socket.command("setup")
     on_socket.start()

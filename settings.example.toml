@@ -6,7 +6,7 @@ origin = "https://agent.example.org"
 # data = "~/.local/share/front-door"
 
 # The door answers on the socket door.sock in that folder, which nobody else can take. A port is only for a program in
-# front that cannot use a socket (docs/moving.md). A port belongs to whoever takes it first: when the door is down, the
+# front that cannot use a socket. A port belongs to whoever takes it first: when the door is down, the
 # way in from outside would lead to another program that listens there. So let no other program ever use it.
 # port = 29970
 time_zone = "Asia/Kolkata"

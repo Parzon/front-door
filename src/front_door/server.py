@@ -17,7 +17,7 @@ from front_door.passing import MARK, Headers, head_bytes, service_of
 from front_door.place import clear
 from front_door.relay import SessionEndedError, SilentError, relay
 from front_door.sessions import Session, token_in
-from front_door.visitor import visitor_of
+from front_door.visitor import name_of, visitor_of
 from front_door.wire import SMALL, Patience, Wire
 
 MOST_CONNECTIONS = 1500
@@ -135,7 +135,8 @@ class Door:
 
     async def _route(self, head: Head, wire: Wire) -> None:
         now = self._clock()
-        if (head.get("host") or "").lower() != self._settings.host:
+        settings = self._settings
+        if name_of(head, settings.visitor_header, on_socket=settings.port is None) != settings.host:
             raise RefusedError(403, "this name is not answered here")
         address = visitor_of(head, self._settings.visitor_header)
         origin = head.get("origin")

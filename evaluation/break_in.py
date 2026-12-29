@@ -27,6 +27,7 @@ from door import HOST, ORIGIN, PASSWORD, Running, Standin, parse, plain, read_al
 
 from front_door.wire import Patience  # noqa: E402
 
+SET_UP: dict[str, str] = {}
 failed: list[str] = []
 errors: list[str] = []
 
@@ -155,23 +156,38 @@ def the_set_up_code(door: Running) -> tuple[str, str]:
 
 
 def guessing(door: Running, cookie: str) -> None:
-    """Many addresses at once: how many guesses does an attacker get?"""
+    """Many addresses at once: how many guesses does an attacker get, and what does the owner notice meanwhile? Each
+    guess that is looked at takes a third of a second of one processor, one after the other."""
+    phone = Phone(ORIGIN, HOST)
+    door.post("login", {"password": SET_UP["password"]}, cookie, address="203.0.113.98")
+    added = door.post("passkey/add", phone.create(door.post("passkey/offer", {}, cookie).json), cookie)
+    longest: list[float] = []
+
+    def guess(i: int) -> int:
+        began = time.monotonic()
+        status = door.post("login", {"password": f"guess {i}"}, address=f"198.51.{i // 250}.{i % 250}").status
+        longest.append(time.monotonic() - began)
+        return status
+
     with ThreadPoolExecutor(32) as pool:
-        got = Counter(
-            pool.map(
-                lambda i: (
-                    door.post(
-                        "login", {"password": f"guess {i}"}, address=f"198.51.{i // 250}.{i % 250}"
-                    ).status
-                ),
-                range(500),
-            )
-        )
+        jobs = [pool.submit(guess, i) for i in range(500)]
+        faces, statuses = [], [added.status]
+        while not all(job.done() for job in jobs) and len(faces) < 15:
+            began = time.monotonic()
+            question = door.post("passkey/question", {}, address="203.0.113.98").json
+            statuses.append(door.post("passkey/login", phone.get(question), address="203.0.113.98").status)
+            faces.append(time.monotonic() - began)
+        got = Counter(job.result() for job in jobs)
     inside = door.ask("GET", "/", headers={"Cookie": cookie}).status
     tell(
         "500 guesses from 500 addresses",
-        f"{got[401]} were looked at, the owner's session answers {inside}",
+        f"{got[401]} were looked at, the last after {max(longest):.0f} s; the owner's session answers {inside}",
         got[401] == 30 and inside == 200,
+    )
+    tell(
+        "logging in with a passkey meanwhile",
+        f"{len(faces)} times, {max(faces) * 1000:.0f} ms at most, {set(statuses)}",
+        set(statuses) == {200} and max(faces) < 2,
     )
 
 
@@ -304,6 +320,7 @@ def main() -> int:
     door = Running(arguments.work / str(time.time_ns()), standin.port, patience=Patience(), clock=time.time)
     try:
         cookie, password = the_set_up_code(door)
+        SET_UP["password"] = password
         strange_first_bytes(door)
         broken_heads(door, standin, cookie, arguments.rounds)
         broken_keys(door, cookie, arguments.rounds // 20)

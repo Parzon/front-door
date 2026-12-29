@@ -8,4 +8,4 @@ Date: 29 December 2026
 
 **Rejected.** A reserved port: a rule that somebody will forget. A socket held by systemd: it keeps others out as well, but adds a second unit, and requests would wait for a door that does not start instead of being refused at once.
 
-**Cost.** Programs in front that cannot use a socket, or change the Host when they do (Tailscale), still need `port` in the settings, with the old risk.
+**Cost.** Tailscale calls a program behind a socket "localhost", so on the socket the door reads the name from `X-Forwarded-Host` (`visitor.name_of`). A program in front that cannot use a socket at all still needs `port` in the settings, with the old risk.

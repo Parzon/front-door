@@ -23,7 +23,7 @@ Written for the time when the agent behind this door can read the owner's mail. 
 | A page or a mail that the agent reads | Not the door's work: the app escapes what it shows, and its policy allows no foreign script | **A hole in the app or in the panel is a hole in both:** they share one address and one session. Within 10 minutes of a confirmation it could also switch things |
 | Cloudflare | Nothing: TLS ends there | It could read what passes, **also the password and the mail that is read out**. With Tailscale Funnel TLS ends on this machine: [moving.md](moving.md) |
 | A program under the owner's account on the server | Nothing: it can ask the services directly and read the file | Such a program is inside already |
-| Another program on the server that listens where the door should be | The tunnel leads to a socket in the door's folder, which only the door makes, and only one door can run | With `port` in the settings (Funnel): that number must be reserved |
+| Another program on the server that listens where the door should be | The tunnel leads to a socket in the door's folder, which only the door makes, and only one door can run | With `port` in the settings: that number must be reserved |
 | Another account on the server | The folder has mode 700, so it cannot reach the socket and claim another visitor's address | With `port` it could |
 | Somebody with the disk or a backup | Hashes only | The disk is not encrypted, as far as this program knows. An old copy of the file brings back sessions that were ended: after restoring one, run `front-door setup --again` |
 
@@ -38,7 +38,7 @@ Written for the time when the agent behind this door can read the owner's mail. 
 | 1,000 passkey answers with one false character, or a wrong type | All 401 |
 | The same right passkey answer 20 times at once | One got in |
 | The same set-up code 10 times at once | One worked |
-| 500 guesses at once from 500 addresses | 30 were looked at; the owner's session went on |
+| 500 guesses at once from 500 addresses | 30 were looked at; the owner's session went on, and a passkey let him in within 0.14 s, 15 times out of 15. A password would have had to wait: 8 s, and more than 20 s when the machine was very busy; after the burst it is closed for an hour |
 | 1,000 senders that send a part and wait | The owner waited 1.0 ms, at most 18 ms. All 1,000 were cut off within 12 seconds |
 | 11,975 false set-up codes and keys while the owner works | The owner waited 7.7 ms, at most 15 ms. Each could have cost a write to the disk; now few do |
 | 20,000 strangers, each from another network | 4,753 answers a second, no growth of memory |
