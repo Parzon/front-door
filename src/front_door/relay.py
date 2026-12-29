@@ -74,7 +74,9 @@ async def _send(
         async with asyncio.timeout(patience.answer):
             raw = await answering
         return read_answer(raw[:-4])
-    except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, TimeoutError) as error:
+    except GoneError:
+        raise
+    except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, TimeoutError, ConnectionError) as error:
         raise SilentError("the service gave no answer") from error
     except RefusedError as error:
         if error.status == 502:

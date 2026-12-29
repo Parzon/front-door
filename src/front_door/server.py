@@ -22,6 +22,9 @@ from front_door.wire import SMALL, Patience, Wire
 MOST_CONNECTIONS = 512
 MOST_STRANGERS_WRITING = 64
 MOST_AT_ONCE_PER_SESSION = 128
+MOST_BODY_BYTES = 30_000_000
+"""What the speech service takes: five minutes of sound."""
+
 JSON = "application/json; charset=utf-8"
 
 log = logging.getLogger(__name__)
@@ -164,6 +167,8 @@ class Door:
                 wire, 308, "text/plain; charset=utf-8", b"", (("Location", f"{head.path}/"), *cookie)
             )
             return
+        if wire.left > MOST_BODY_BYTES:
+            raise RefusedError(413, "This is too large.")
         service = service_of(head.path, self._settings.services)
         if service.changes_need_fresh_login and head.method == "POST" and not session.is_fresh(now):
             await self._reply(wire, needs_fresh_login())
