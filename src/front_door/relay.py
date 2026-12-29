@@ -20,6 +20,10 @@ class SilentError(Exception):
 class SessionEndedError(Exception):
     """The session ended while its answer was on the way: nothing more of it may go out."""
 
+    def __init__(self, nothing_sent: bool) -> None:
+        super().__init__("the session has ended")
+        self.nothing_sent = nothing_sent
+
 
 async def relay(
     head: Head,
@@ -42,7 +46,7 @@ async def relay(
         raise SilentError(f"{service.name} does not listen on port {service.port}") from error
     try:
         writer.write(request_bytes(head, service, needs_login))
-        status, headers = await _send(wire, reader, writer, patience)
+        status, headers = await _send(wire, reader, writer, patience, may_go_on)
         length = _length(head, status, headers)
         asks = status == 403 and any(name == NEEDS_LOGIN for name, _ in headers)
         await wire.write(answer_bytes(status, headers, (*extra, (MARK, "confirm" if asks else "in")), length))
@@ -55,7 +59,11 @@ async def relay(
 
 
 async def _send(
-    wire: Wire, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, patience: Patience
+    wire: Wire,
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
+    patience: Patience,
+    may_go_on: Callable[[], bool],
 ) -> tuple[int, Headers]:
     """Send the body while listening for the answer: a service may refuse before it has read everything."""
 
@@ -68,11 +76,8 @@ async def _send(
     sending = asyncio.ensure_future(send())
     answering = asyncio.ensure_future(reader.readuntil(b"\r\n\r\n"))
     try:
-        await asyncio.wait({sending, answering}, return_when=asyncio.FIRST_COMPLETED)
-        if sending.done() and isinstance(sending.exception(), RefusedError | GoneError):
-            await sending  # the visitor is the one who failed
-        async with asyncio.timeout(patience.answer):
-            raw = await answering
+        await _until_answered(sending, answering, patience, may_go_on)
+        raw = await answering
         return read_answer(raw[:-4])
     except GoneError:
         raise
@@ -86,6 +91,28 @@ async def _send(
         for task in (sending, answering):
             task.cancel()
         await asyncio.gather(sending, answering, return_exceptions=True)
+
+
+async def _until_answered(
+    sending: asyncio.Future[None],
+    answering: asyncio.Future[bytes],
+    patience: Patience,
+    may_go_on: Callable[[], bool],
+) -> None:
+    """Wait for the head of the answer, and look from time to time whether the session still lasts."""
+    clock = asyncio.get_running_loop().time
+    sent_at = None
+    while not answering.done():
+        waiting = {answering} if sending.done() else {sending, answering}
+        await asyncio.wait(waiting, timeout=patience.look, return_when=asyncio.FIRST_COMPLETED)
+        if not may_go_on():
+            raise SessionEndedError(nothing_sent=True)
+        if sending.done():
+            if isinstance(sending.exception(), RefusedError | GoneError):
+                await sending  # the visitor is the one who failed
+            sent_at = sent_at or clock()
+            if clock() - sent_at > patience.answer:
+                raise TimeoutError
 
 
 def _length(head: Head, status: int, headers: Headers) -> int | None:
@@ -120,7 +147,7 @@ async def _answer(
         if now - looked >= patience.look or piece is None:
             looked = now
             if not may_go_on():
-                raise SessionEndedError
+                raise SessionEndedError(nothing_sent=False)
         if piece is None:
             if now - heard > patience.silence:
                 raise TimeoutError("the service went silent")

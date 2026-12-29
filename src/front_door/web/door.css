@@ -31,3 +31,4 @@ li { display: flex; justify-content: space-between; align-items: center; gap: 16
 li small { display: block; font-size: 14px; color: var(--soft); }
 li button { min-height: 44px; }
 .row { display: flex; flex-wrap: wrap; gap: 12px; }
+.wide #line:empty { display: none; }

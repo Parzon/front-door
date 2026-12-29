@@ -1,0 +1,13 @@
+# For cloudflared. Only the public name leads to the door; everything else is 404.
+tunnel: 00000000-0000-0000-0000-000000000000
+credentials-file: /home/YOU/.cloudflared/00000000-0000-0000-0000-000000000000.json
+metrics: 127.0.0.1:20243
+loglevel: warn
+ingress:
+  - hostname: agent.example.org
+    service: http://127.0.0.1:9970
+    originRequest:
+      connectTimeout: 5s
+      # the door closes an idle connection after 120 s; cloudflared must be the first to let go
+      keepAliveTimeout: 60s
+  - service: http_status:404

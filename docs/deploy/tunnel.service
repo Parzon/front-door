@@ -1,0 +1,22 @@
+# The way in from outside: cloudflared with a tunnel and a settings file of its own. It touches no other tunnel. Once:
+#   tunnel.example.yml to ~/.config/front-door/tunnel.yml, with the real id and name
+#   this file to ~/.config/systemd/user/front-door-tunnel.service, then
+#   systemctl --user daemon-reload && systemctl --user enable --now front-door-tunnel
+[Unit]
+Description=front-door tunnel: brings the public name to 127.0.0.1:9970 and nothing else
+After=network-online.target front-door.service
+
+[Service]
+# without TUNNEL_ORIGIN_CERT: running a tunnel needs its own credentials file only, not the account's certificate
+ExecStart=/usr/local/bin/cloudflared --no-autoupdate --config %h/.config/front-door/tunnel.yml tunnel run
+Restart=always
+RestartSec=5
+TimeoutStopSec=40
+MemoryMax=512M
+UMask=0077
+NoNewPrivileges=true
+LockPersonality=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=default.target

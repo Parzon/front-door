@@ -289,6 +289,18 @@ def test_a_running_answer_stops_when_the_session_ends(door, standin, cookie):
     assert b"secret" not in rest and time.monotonic() - began < 1
 
 
+def test_a_request_that_waits_learns_at_once_that_the_session_ended(door, standin, cookie):
+    def answer(connection, taken):
+        time.sleep(1.5)
+        connection.sendall(plain(b"secret"))
+
+    standin.answer = answer
+    threading.Timer(0.3, lambda: door.post("end-all", {}, cookie["Cookie"])).start()
+    began = time.monotonic()
+    got = door.ask("GET", "/api/news?after=1", headers=cookie)
+    assert got.status == 401 and got.get("x-front-door") == "login" and time.monotonic() - began < 1
+
+
 def test_an_answer_that_breaks_off_does_not_look_whole(door, standin, cookie):
     standin.answer = lambda connection, taken: connection.sendall(
         b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nhalf"

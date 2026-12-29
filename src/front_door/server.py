@@ -19,7 +19,7 @@ from front_door.sessions import Session, token_in
 from front_door.visitor import visitor_of
 from front_door.wire import SMALL, Patience, Wire
 
-MOST_CONNECTIONS = 512
+MOST_CONNECTIONS = 1500
 MOST_STRANGERS_WRITING = 64
 MOST_AT_ONCE_PER_SESSION = 128
 MOST_BODY_BYTES = 30_000_000
@@ -185,6 +185,10 @@ class Door:
                 head, wire, service, withheld, (*self._places, *self._https, *cookie),
                 lambda: self._house.sessions.lasts(session.id, self._clock()),
             )  # fmt: skip
+        except SessionEndedError as error:
+            if not error.nothing_sent:
+                raise
+            await self._stranger(head, wire)
         except SilentError as error:
             log.warning("%s", error)
             text = b"The service behind this page does not answer. Try again in a minute."
