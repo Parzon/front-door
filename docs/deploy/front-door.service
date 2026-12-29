@@ -1,0 +1,33 @@
+# front-door as a systemd user unit. Once:
+#   uv sync --no-dev in the release folder ~/apps/front-door/current
+#   settings.example.toml to ~/.config/front-door/settings.toml, with the real name
+#   this file to ~/.config/systemd/user/, then
+#   systemctl --user daemon-reload && systemctl --user enable --now front-door
+[Unit]
+Description=front-door: the login before the voice agent, on 127.0.0.1:9970
+After=network.target orchestrator.service
+StartLimitIntervalSec=300
+StartLimitBurst=20
+
+[Service]
+WorkingDirectory=%h/apps/front-door/current
+Environment=PYTHONPATH=%h/apps/front-door/current/src PYTHONDONTWRITEBYTECODE=1 CUDA_VISIBLE_DEVICES=
+ExecStart=%h/apps/front-door/current/.venv/bin/python -m front_door serve
+Restart=always
+RestartSec=3
+TimeoutStopSec=10
+# one hash of a password takes 128 MB, and one is made at a time
+MemoryMax=768M
+TasksMax=64
+LimitNOFILE=4096
+CPUWeight=200
+UMask=0077
+NoNewPrivileges=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_UNIX
+
+[Install]
+WantedBy=default.target

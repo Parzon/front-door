@@ -5,7 +5,12 @@ description = "The login in front of a private web app, so that it can stand on 
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
-dependencies = []
+dependencies = [
+    "fido2==2.3.0",
+]
+
+[project.scripts]
+front-door = "front_door.__main__:main"
 
 [dependency-groups]
 dev = ["ruff==0.17.8", "mypy==2.5.0", "pytest>=8"]
@@ -49,3 +54,4 @@ max-complexity = 12
 "tests/*" = ["S", "PLR", "C90", "N806", "E741", "ERA", "BLE", "SIM"]
 "src/*/__main__.py" = ["T20"]
 "src/*/cli.py" = ["T20"]
+"evaluation/*" = ["T20", "S", "BLE", "E402"]

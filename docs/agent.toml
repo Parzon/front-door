@@ -1,0 +1,20 @@
+# For agents.toml of the orchestrator. The program reads the record of the door and changes nothing.
+[[agent]]
+id = "front-door"
+name = "Front door"
+command = ["~/apps/front-door/current/.venv/bin/front-door", "agent"]
+good_for = "who tried to get into this app from outside, wrong passwords, blocked addresses, which devices are logged in; not the door of the house"
+examples = [
+  "Did anybody try to get in?",
+  "Did somebody try to log in?",
+  "Were there wrong passwords this week?",
+  "Which devices are logged in?",
+  "Is anybody blocked?",
+  "When was the last login?",
+  "Is somebody attacking the server?",
+  "Who is logged in right now?",
+  "Was there an attack last night?",
+]
+phrases = ["did (anybody|anyone|somebody|someone) try to (get|break|log) in", "which devices are logged in"]
+slow = false
+enabled = true
