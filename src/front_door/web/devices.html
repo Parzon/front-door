@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Your devices</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#05080a">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/icons/icon-192.png" type="image/png">
+<link rel="stylesheet" href="/front-door/door.css">
+</head>
+<body>
+<main class="wide">
+  <header><h1>Your devices</h1><a href="/">Back</a></header>
+  <p id="line" role="status"></p>
+  <ul id="devices"></ul>
+  <div class="row">
+    <button id="add" type="button" hidden>Set up Face ID on this device</button>
+    <button id="leave" class="quiet" type="button">Log out here</button>
+    <button id="end-all" class="quiet" type="button">Log out everywhere</button>
+  </div>
+  <h2>What happened at the door in the last 30 days</h2>
+  <ul id="events"></ul>
+</main>
+<script type="module" src="/front-door/devices.js"></script>
+</body>
+</html>

@@ -1,0 +1,271 @@
+"""The service: which request gets what. Nothing passes without a session, except the login page and its files."""
+
+import asyncio
+import json
+import logging
+import sqlite3
+import time
+from collections import Counter
+from collections.abc import Callable
+
+from front_door.desk import ROOT, Desk, Reply, Visit, device_of, needs_fresh_login, renewed_cookie
+from front_door.head import MOST_HEAD_BYTES, Head, RefusedError, body_length
+from front_door.house import House
+from front_door.limits import Allowance
+from front_door.pages import HOME, INSIDE, LOGIN, OPEN, POLICY, Page
+from front_door.passing import MARK, Headers, head_bytes, service_of
+from front_door.relay import SessionEndedError, SilentError, relay
+from front_door.sessions import Session, token_in
+from front_door.visitor import visitor_of
+from front_door.wire import SMALL, Patience, Wire
+
+MOST_CONNECTIONS = 512
+MOST_STRANGERS_WRITING = 64
+MOST_AT_ONCE_PER_SESSION = 128
+JSON = "application/json; charset=utf-8"
+
+log = logging.getLogger(__name__)
+
+
+class Door:
+    """Answers connections. `clock` gives seconds since 1970."""
+
+    def __init__(
+        self,
+        house: House,
+        clock: Callable[[], float] = time.time,
+        patience: Patience | None = None,
+        desk: Desk | None = None,
+    ) -> None:
+        self._house, self._settings, self._clock = house, house.settings, clock
+        self._patience = patience or Patience()
+        self._desk = desk or Desk(house, clock, time.monotonic)
+        self._strangers = Allowance(at_once=120, per_second=2)
+        self._owners = Allowance(at_once=1200, per_second=30)
+        self._running: Counter[int] = Counter()
+        self._writing = 0
+        self._connections: set[asyncio.Task[None]] = set()
+        paths = [service.path for service in self._settings.services if service.path != "/"]
+        self._places: Headers = tuple((f"{MARK}-{path.strip('/').title()}", path) for path in paths)
+        is_https = self._settings.origin.startswith("https:")
+        self._https: Headers = (("Strict-Transport-Security", "max-age=31536000"),) if is_https else ()
+
+    async def listen(self) -> asyncio.Server:
+        """Begin to answer on 127.0.0.1, and only there: that is why the visitor's address may be believed."""
+        return await asyncio.start_server(
+            self._connected, "127.0.0.1", self._settings.port, limit=MOST_HEAD_BYTES
+        )
+
+    async def stop(self) -> None:
+        """End every connection."""
+        for task in list(self._connections):
+            task.cancel()
+        await asyncio.gather(*self._connections, return_exceptions=True)
+
+    async def _connected(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        task = asyncio.current_task()
+        assert task
+        if len(self._connections) >= MOST_CONNECTIONS:
+            writer.close()
+            return
+        self._connections.add(task)
+        wire = Wire(reader, writer, self._patience)
+        try:
+            while await self._one(wire):
+                pass
+            await wire.close(linger=True)
+        except (ConnectionError, TimeoutError, SessionEndedError):
+            writer.transport.abort()
+        except asyncio.CancelledError:
+            writer.transport.abort()  # the service stops: this task ends here
+        finally:
+            self._connections.discard(task)
+
+    async def _one(self, wire: Wire) -> bool:
+        """Answer one request. True when the connection may bring another one."""
+        try:
+            head = await wire.next_head()
+            if head is None:
+                return False
+            wire.left = body_length(head)
+            await self._route(head, wire)
+            return (head.get("connection") or "").lower() != "close" and await wire.skip_body()
+        except RefusedError as error:
+            await self._json(wire, error.status, {"error": str(error)}, mark="refused", closes=True)
+        except (ConnectionError, TimeoutError, SessionEndedError):
+            raise
+        except sqlite3.Error:
+            log.exception("the file of the door cannot be used: nobody gets in")
+            await self._json(wire, 503, {"error": "Try again later."}, mark="refused", closes=True)
+        except Exception:
+            log.exception("unexpected error while answering a request")
+            await self._json(
+                wire,
+                500,
+                {"error": "Something went wrong. See the log of the service."},
+                mark="refused",
+                closes=True,
+            )
+        return False
+
+    async def _route(self, head: Head, wire: Wire) -> None:
+        now = self._clock()
+        if (head.get("host") or "").lower() != self._settings.host:
+            raise RefusedError(403, "this name is not answered here")
+        address = visitor_of(head, self._settings.visitor_header)
+        origin = head.get("origin")
+        if (head.method not in ("GET", "HEAD") or origin is not None) and origin != self._settings.origin:
+            raise RefusedError(403, "this request comes from another page")
+        token = token_in([value for name, value in head.headers if name == "cookie"])
+        session = self._house.sessions.find(token, now)
+        allowed = self._owners.take(str(session.id), now) if session else self._strangers.take(address, now)
+        if not allowed:
+            await self._json(
+                wire, 429, {"error": "Too many requests. Wait a minute."}, (("Retry-After", "60"),), "refused"
+            )
+            return
+        if head.method == "POST" and head.path.startswith(ROOT) and wire.left <= SMALL:
+            await self._ask_desk(head, wire, Visit(address, device_of(head.get("user-agent") or ""), session))
+        elif head.method in ("GET", "HEAD") and head.path in OPEN:
+            await self._page(head, wire, OPEN[head.path])
+        elif session is None:
+            await self._stranger(head, wire)
+        else:
+            assert token
+            cookie: Headers = ()
+            if self._house.sessions.used(session, address, now):
+                cookie = (("Set-Cookie", renewed_cookie(token, session, now)),)
+            await self._inside(head, wire, session, cookie)
+
+    async def _stranger(self, head: Head, wire: Wire) -> None:
+        """The same for every address, whether there is something behind it or not. The status is 401, so that the
+        service worker of an app never keeps the login page as if it were the app."""
+        if (
+            head.method in ("GET", "HEAD")
+            and not head.path.startswith(("/api/", "/v1/"))
+            and head.path != "/health"
+        ):
+            await self._page(head, wire, LOGIN, status=401)
+        else:
+            await self._json(wire, 401, {"error": "Please log in again."}, mark="login")
+
+    async def _inside(self, head: Head, wire: Wire, session: Session, cookie: Headers) -> None:
+        now = self._clock()
+        if head.path in INSIDE and head.method != "POST":
+            await self._page(head, wire, INSIDE[head.path], cookie=cookie)
+            return
+        if head.method not in ("GET", "HEAD", "POST") or head.path.startswith(ROOT):
+            await self._json(
+                wire, 404 if head.path.startswith(ROOT) else 405, {"error": "Nothing is here."}, cookie
+            )
+            return
+        if any(head.path == service.path.rstrip("/") for service in self._settings.services):
+            await self._send(
+                wire, 308, "text/plain; charset=utf-8", b"", (("Location", f"{head.path}/"), *cookie)
+            )
+            return
+        service = service_of(head.path, self._settings.services)
+        if service.changes_need_fresh_login and head.method == "POST" and not session.is_fresh(now):
+            await self._reply(wire, needs_fresh_login())
+            return
+        if self._running[session.id] >= MOST_AT_ONCE_PER_SESSION:
+            await self._json(
+                wire, 429, {"error": "Too many requests at once."}, (("Retry-After", "2"), *cookie)
+            )
+            return
+        withheld = () if session.is_fresh(now) else self._settings.fresh_login_agents
+        self._running[session.id] += 1
+        try:
+            await relay(
+                head, wire, service, withheld, (*self._places, *self._https, *cookie),
+                lambda: self._house.sessions.lasts(session.id, self._clock()),
+            )  # fmt: skip
+        except SilentError as error:
+            log.warning("%s", error)
+            text = b"The service behind this page does not answer. Try again in a minute."
+            await self._send(wire, 502, "text/plain; charset=utf-8", text, cookie)
+        finally:
+            self._running[session.id] -= 1
+            if not self._running[session.id]:
+                del self._running[session.id]
+
+    async def _ask_desk(self, head: Head, wire: Wire, visit: Visit) -> None:
+        if visit.session is None:
+            if self._writing >= MOST_STRANGERS_WRITING:
+                raise RefusedError(503, "Try again in a moment.")
+            self._writing += 1
+        try:
+            if (head.get("content-type") or "").partition(";")[0].strip().lower() != "application/json":
+                raise RefusedError(415, "the body must be JSON")
+            body = await wire.small_body(wire.left)
+        finally:
+            if visit.session is None:
+                self._writing -= 1
+        reply = await self._desk.answer(head.path, visit, body)
+        if reply:
+            await self._reply(wire, reply)
+        elif visit.session:
+            await self._json(wire, 404, {"error": "Nothing is here."})
+        else:
+            await self._stranger(head, wire)
+
+    async def _reply(self, wire: Wire, reply: Reply) -> None:
+        more: list[tuple[str, str]] = []
+        if reply.cookie:
+            more.append(("Set-Cookie", reply.cookie))
+        if reply.retry_after:
+            more.append(("Retry-After", str(reply.retry_after)))
+        asks = reply.status == 403 and "login" in reply.value
+        mark = "confirm" if asks else "login" if reply.status == 401 else "in"
+        await self._json(wire, reply.status, reply.value, tuple(more), mark)
+
+    async def _page(
+        self, head: Head, wire: Wire, page: Page, status: int = 200, cookie: Headers = ()
+    ) -> None:
+        keeps = page.content_type.startswith(("image/", "font/"))
+        cache = "private, max-age=86400" if keeps else "no-store, no-transform"
+        body = page.body if head.method != "HEAD" else b""
+        mark = "in" if head.path == HOME and status == 200 else "login"
+        await self._send(wire, status, page.content_type, body, cookie, cache, mark, len(page.body))
+
+    async def _json(
+        self,
+        wire: Wire,
+        status: int,
+        value: object,
+        headers: Headers = (),
+        mark: str = "in",
+        closes: bool = False,
+    ) -> None:
+        body = json.dumps(value).encode("ascii")
+        await self._send(
+            wire, status, JSON, body, headers + ((("Connection", "close"),) if closes else ()), mark=mark
+        )
+
+    async def _send(
+        self,
+        wire: Wire,
+        status: int,
+        content_type: str,
+        body: bytes,
+        headers: Headers = (),
+        cache: str = "no-store",
+        mark: str = "in",
+        length: int | None = None,
+    ) -> None:
+        own: Headers = (
+            ("Content-Type", content_type),
+            ("Content-Length", str(len(body) if length is None else length)),
+            ("Cache-Control", cache),
+            ("Content-Security-Policy", POLICY),
+            ("X-Content-Type-Options", "nosniff"),
+            ("X-Frame-Options", "DENY"),
+            ("Referrer-Policy", "no-referrer"),
+            ("Cross-Origin-Resource-Policy", "same-origin"),
+            ("Cross-Origin-Opener-Policy", "same-origin"),
+            ("Permissions-Policy", "camera=(), geolocation=(), microphone=()"),
+            (MARK, mark),
+            *(self._places if mark == "in" else ()),
+            *self._https,
+        )
+        await wire.write(head_bytes(status, (*own, *headers)) + body)

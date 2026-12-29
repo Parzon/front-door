@@ -1,0 +1,27 @@
+# Copy to ~/.config/front-door/settings.toml. Lines that are commented out show the default.
+
+# The public name. It stands only here; docs/moving.md says how to change it.
+origin = "https://agent.example.org"
+
+# port = 9970
+# data = "~/.local/share/front-door"
+time_zone = "Asia/Kolkata"
+
+# The header in which the program in front writes the visitor's address. The limits count by it.
+#   Cloudflare Tunnel: "cf-connecting-ip"      Tailscale Funnel, or a relay of your own: "x-forwarded-for"
+# visitor_header = "cf-connecting-ip"
+
+# Agents that may only be used within ten minutes of a Face ID or the password. The service is told with each request.
+# fresh_login_agents = ["mail"]
+
+# The programs behind the door, all on 127.0.0.1. One must have the path "/".
+[[service]]
+name = "voice"
+path = "/"
+port = 9960
+
+# [[service]]
+# name = "panel"
+# path = "/panel/"
+# port = 9940
+# changes_need_fresh_login = true

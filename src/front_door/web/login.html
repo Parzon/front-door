@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Log in</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#05080a">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Agent">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/app.webmanifest">
+<link rel="icon" href="/icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="/icons/icon-180.png">
+<link rel="preload" href="/front-door/B612-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/front-door/door.css">
+</head>
+<body>
+<main>
+  <canvas id="globe" width="240" height="240" aria-hidden="true"></canvas>
+  <p id="line" role="status"></p>
+
+  <section id="login" hidden>
+    <button id="face" type="button" hidden>Use Face ID</button>
+    <form id="password-form" method="post" action="/front-door/login">
+      <input class="away" type="text" name="username" autocomplete="username" value="owner" readonly tabindex="-1" aria-hidden="true">
+      <label class="away" for="password">Password</label>
+      <input id="password" type="password" name="password" autocomplete="current-password" placeholder="Password" maxlength="200" required enterkeyhint="go">
+      <button type="submit">Log in</button>
+    </form>
+  </section>
+
+  <section id="set-up" hidden>
+    <h1>Choose your password</h1>
+    <p>At least 12 characters. The best one is the one that your iPhone suggests: it also keeps it for you.</p>
+    <form id="set-up-form" method="post" action="/front-door/set-up">
+      <input class="away" type="text" name="username" autocomplete="username" value="owner" readonly tabindex="-1" aria-hidden="true">
+      <label for="new">New password</label>
+      <input id="new" type="password" name="new-password" autocomplete="new-password" minlength="12" maxlength="200" passwordrules="minlength: 20; required: lower; required: upper; required: digit; allowed: [-];" required>
+      <label for="again">The same again</label>
+      <input id="again" type="password" name="new-password-again" autocomplete="new-password" minlength="12" maxlength="200" required enterkeyhint="go">
+      <button type="submit">Keep it</button>
+    </form>
+  </section>
+
+  <section id="offer" hidden>
+    <h1>Next time with one look?</h1>
+    <p>This device can remember you with Face ID or your fingerprint. The password stays as the second way.</p>
+    <button id="add" type="button">Set up Face ID</button>
+    <button id="later" class="quiet" type="button">Not now</button>
+  </section>
+  <noscript>This page needs JavaScript.</noscript>
+</main>
+<script type="module" src="/front-door/login.js"></script>
+</body>
+</html>
