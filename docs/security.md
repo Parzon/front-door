@@ -65,7 +65,7 @@ The tests in `tests/` repeat the rest at every change, in a real Chrome where th
 
 ## What nobody has tried yet
 - A real iPhone: Face ID, the password manager, the app from the home screen.
-- Cloudflare and `cloudflared` in front. A stand-in did what they do according to their documents.
+- Cloudflare and `cloudflared` in front. A stand-in did what they do according to their documents, and Caddy, which is written with the same Go library, stood in front of the door for an evaluation.
 
 ## Settings at Cloudflare that matter
 The door marks every answer as private and `no-store` for Cloudflare. These settings of the zone could undo that or break pages. For this name:

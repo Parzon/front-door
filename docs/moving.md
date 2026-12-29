@@ -23,7 +23,7 @@ The limits count by the visitor's address. The program in front writes it, and t
 | Tailscale Funnel | `x-forwarded-for` | `tailscaled` on this machine, from the address that Funnel reports ([source](https://github.com/tailscale/tailscale/blob/main/ipn/ipnlocal/serve.go), read on 29 December 2026) | is overwritten |
 | A relay with Caddy | `x-forwarded-for` | Caddy on the relay ([reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)) | is ignored by default |
 
-When there is a list, the door takes the last address. **Behind Cloudflare `x-forwarded-for` would work too, but behind Funnel or a relay `cf-connecting-ip` would be whatever the visitor likes.** So never leave it at the default there. Tried here: the reading of both headers and the refusal without them. Not tried: Funnel and a relay themselves.
+When there is a list, the door takes the last address. **Behind Cloudflare `x-forwarded-for` would work too, but behind Funnel or a relay `cf-connecting-ip` would be whatever the visitor likes.** So never leave it at the default there. Tried on 29 December 2026: Caddy 2.11.9 in front of the door on one machine (`evaluation/behind_caddy.py`): made-up addresses were ignored, sound, events and 300 requests on kept connections passed. Not tried: Funnel, and a relay on another machine.
 
 ## 1. Another domain on the same tunnel
 The new domain must be a zone in the same Cloudflare account.
