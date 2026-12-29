@@ -1,6 +1,6 @@
 // The login page. It stands at every address of this host, so "back to where you were" is: load this address again.
 
-import { addFace, ask, canLook, hasKeys, remembered, showFace } from "./ask.js";
+import { addFace, ask, canLook, hasKeys, prepare, remembered, showFace } from "./ask.js";
 import { globe } from "./globe.js";
 
 const $ = (id) => document.getElementById(id);
@@ -29,7 +29,10 @@ async function during(text, act) {
 }
 
 async function welcome() {
-  if (!remembered.key && await canLook()) { say(""); show("offer"); } else goOn();
+  if (remembered.key || !(await canLook())) { goOn(); return; }
+  await prepare("passkey/offer");
+  say("");
+  show("offer");
 }
 
 $("password-form").addEventListener("submit", async (event) => {
@@ -80,10 +83,10 @@ if (code) {
   show("set-up");
 } else {
   $("face").hidden = !hasKeys();
-  if (remembered.key) $("login").classList.add("has-key"); else $("login").append($("face"));
-  if (!remembered.key) $("face").classList.add("quiet");
+  if (await canLook()) $("login").classList.add("has-key");               // Face ID first, the password under it
+  else { $("login").append($("face")); $("face").classList.add("quiet"); }
   // A link from another app or page loads this without the cookie, although the owner is inside.
   const { value } = await ask("who");
   if (value.inside && !wasHereJustNow()) goOn();
-  else { say(""); show("login"); }
+  else { say(""); show("login"); if (hasKeys()) void prepare("passkey/question"); }
 }

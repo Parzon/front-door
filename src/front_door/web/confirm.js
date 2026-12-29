@@ -4,7 +4,7 @@
 //   const { confirmOwner } = await import("/front-door/confirm.js");
 //   if (await confirmOwner()) ...the same request again
 
-import { ask, hasKeys, showFace } from "./ask.js";
+import { ask, hasKeys, prepare, showFace } from "./ask.js";
 
 let open = null;
 
@@ -47,6 +47,7 @@ function question(why) {
     close.addEventListener("click", () => dialog.close());
     dialog.addEventListener("close", () => { host.remove(); resolve(isConfirmed); });
     for (const kind of ["keydown", "keyup"]) dialog.addEventListener(kind, (event) => event.stopPropagation());   // not a key of the page
+    if (hasKeys()) void prepare("passkey/question");
     dialog.showModal();
   });
 }
