@@ -69,6 +69,8 @@ The tests in `tests/` repeat the rest at every change, in a real Chrome where th
 
 **Third round, over the socket:** no way in. Repaired: `setup --again` with a damaged file did not shut out who was inside while the door ran, and did not say so; now it refuses until the door is stopped. A burst of visitors was refused at the socket. A device whose key had been taken away was never offered a new one.
 
+**Found by the second reader on 30 December 2026, and repaired:** 150 visitors a second who each ask ten times for the largest icon and read nothing ended the door after 17 seconds under the memory limit of its unit (768 MB, no swap). What an ended connection has not read counts as memory of the door until the other side goes. Now at most 8 kB are on the way to a stranger; the same for 50 seconds, 7,485 visitors: 135 MB, and somebody else waits 2 ms (`evaluation/memory.py`).
+
 ## What nobody has tried yet
 - A real iPhone: Face ID, the password manager, the app from the home screen.
 - Cloudflare itself with bad intent. The real `cloudflared` 2025.9.1 was tried without the internet (`evaluation/behind_cloudflared.py`): strangers, the owner, 5 MB of sound, events, limits by address, and a door that is killed. Caddy as well.

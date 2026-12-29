@@ -1,18 +1,21 @@
 """The program as a process: set up, serve, end, kill, and the commands."""
 
+import fcntl
 import http.client
 import json
 import os
 import re
 import signal
 import socket
+import struct
 import subprocess
 import sys
+import termios
 import time
 from pathlib import Path
 
 import pytest
-from door import PASSWORD, Standin
+from door import PASSWORD, Standin, read_all, request
 
 ORIGIN = "https://agent.example.org"
 
@@ -257,3 +260,20 @@ def test_wrong_words_and_wrong_settings(program, tmp_path):
     program.config.write_text("nonsense")
     failed = program.command("status")
     assert failed.returncode == 1 and "TOML" in failed.stderr
+
+
+def test_who_reads_nothing_gets_little(on_socket):
+    """What lies unread counts as memory of the door. More is sent only as it is read, and then all of it."""
+    on_socket.command("setup")
+    on_socket.start()
+    with socket.socket(socket.AF_UNIX) as line:
+        line.settimeout(10)
+        line.connect(str(on_socket.socket))
+        line.sendall(
+            request("GET", "/icons/icon-512.png", close=False) * 9 + request("GET", "/icons/icon-512.png")
+        )
+        time.sleep(0.5)
+        unread = struct.unpack("i", fcntl.ioctl(line, termios.FIONREAD, bytes(4)))[0]
+        assert 0 < unread < 20_000
+        raw = read_all(line)
+    assert raw.count(b"HTTP/1.1 200 OK") == 10
