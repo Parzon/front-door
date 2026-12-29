@@ -120,7 +120,7 @@ class Door:
         if (head.method not in ("GET", "HEAD") or origin is not None) and origin != self._settings.origin:
             raise RefusedError(403, "this request comes from another page")
         token = token_in([value for name, value in head.headers if name == "cookie"])
-        session = self._house.sessions.find(token, now)
+        session = None if _comes_from_elsewhere(head) else self._house.sessions.find(token, now)
         allowed = self._owners.take(str(session.id), now) if session else self._strangers.take(address, now)
         if not allowed:
             await self._json(
@@ -274,3 +274,11 @@ class Door:
             *self._https,
         )
         await wire.write(head_bytes(status, (*own, *headers)) + body)
+
+
+def _comes_from_elsewhere(head: Head) -> bool:
+    """Whether a page of another site or of a sister site (another name of the same domain, to which the browser gives
+    the cookie) asks for something inside itself. Such a request is a stranger's. Opening a link is not one."""
+    if head.get("sec-fetch-site") in (None, "same-origin", "none"):
+        return False
+    return not (head.get("sec-fetch-mode") == "navigate" and head.get("sec-fetch-dest") == "document")

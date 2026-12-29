@@ -37,7 +37,8 @@ $("password-form").addEventListener("submit", async (event) => {
   const answer = await during("One moment", () => ask("login", { password: $("password").value }));
   if (answer.ok) { $("password").value = ""; await welcome(); return; }
   say(answer.status === 401 ? "That did not work. Try again." : answer.value.error, "wrong");
-  $("password").select();
+  $("password").value = "";
+  $("password").focus();
 });
 
 $("face").addEventListener("click", async () => {

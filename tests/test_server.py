@@ -138,6 +138,21 @@ def test_the_wrong_name_the_wrong_page_and_no_address_are_refused(door, standin,
     assert standin.taken == []
 
 
+def test_a_sister_site_gets_nothing_with_the_cookie_of_the_owner(door, standin, cookie):
+    for site in ("same-site", "cross-site", "strange"):
+        for mode, dest in (
+            ("no-cors", "image"),
+            ("cors", "empty"),
+            ("navigate", "iframe"),
+            ("same-origin", "empty"),
+        ):
+            metadata = {"Sec-Fetch-Site": site, "Sec-Fetch-Mode": mode, "Sec-Fetch-Dest": dest}
+            assert door.ask("GET", "/api/news", headers={**cookie, **metadata}).status == 401
+        opened = {"Sec-Fetch-Site": site, "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+        assert door.ask("GET", "/?listen", headers={**cookie, **opened}).status == 200
+    assert {taken.first for taken in standin.taken} == {"GET /?listen HTTP/1.1"}
+
+
 def test_what_is_not_get_or_post_goes_nowhere_even_inside(door, standin, cookie):
     for method in ("PUT", "DELETE", "PATCH", "OPTIONS", "TRACE"):
         assert door.ask(method, "/api/say", headers=cookie).status == 405
