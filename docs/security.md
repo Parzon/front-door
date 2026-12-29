@@ -23,6 +23,8 @@ Written for the time when the agent behind this door can read the owner's mail. 
 | A page or a mail that the agent reads | Not the door's work: the app escapes what it shows, and its policy allows no foreign script | **A hole in the app or in the panel is a hole in both:** they share one address and one session. Within 10 minutes of a confirmation it could also switch things |
 | Cloudflare | Nothing: TLS ends there | It could read what passes, **also the password and the mail that is read out**. With Tailscale Funnel TLS ends on this machine: [moving.md](moving.md) |
 | A program under the owner's account on the server | Nothing: it can ask the services directly and read the file | Such a program is inside already |
+| Another program on the server that listens where the door should be | The tunnel leads to a socket in the door's folder, which only the door makes, and only one door can run | With `port` in the settings (Funnel): that number must be reserved |
+| Another account on the server | The folder has mode 700, so it cannot reach the socket and claim another visitor's address | With `port` it could |
 | Somebody with the disk or a backup | Hashes only | The disk is not encrypted, as far as this program knows. An old copy of the file brings back sessions that were ended: after restoring one, run `front-door setup --again` |
 
 ## What was tried
@@ -53,6 +55,8 @@ The tests in `tests/` repeat the rest at every change, in a real Chrome where th
 
 **Found on the way, and repaired:** requests of a sister site carried the cookie; every false code cost a write to the disk; an answer that was waited for could still go out up to 20 seconds after the session had ended; a service that refused early could look like a broken connection.
 
+**Found when it was installed, on 29 December 2026:** a program under test had taken the port of the door, which was not running yet. The tunnel would have led strangers to it without a login. Since then the tunnel leads to a socket that only the door makes.
+
 **Found by a second reader on 29 December 2026, and repaired with a test for each:**
 - A login with the old password that was being checked while the owner ran `front-door setup --again` began a session all the same. The hash is now compared once more in the same step that begins the session. The search for more of the kind found another: a question whose body came slowly could still act for a session that had ended meanwhile, even add a key.
 - The answer to a HEAD could have a body. On a connection that a proxy shares between visitors it would have spoiled the beginning of the next answer.
@@ -65,7 +69,7 @@ The tests in `tests/` repeat the rest at every change, in a real Chrome where th
 
 ## What nobody has tried yet
 - A real iPhone: Face ID, the password manager, the app from the home screen.
-- Cloudflare and `cloudflared` in front. A stand-in did what they do according to their documents, and Caddy, which is written with the same Go library, stood in front of the door for an evaluation.
+- Cloudflare itself with bad intent. The real `cloudflared` 2025.9.1 was tried without the internet (`evaluation/behind_cloudflared.py`): strangers, the owner, 5 MB of sound, events, limits by address, and a door that is killed. Caddy as well.
 
 ## Settings at Cloudflare that matter
 The door marks every answer as private and `no-store` for Cloudflare. These settings of the zone could undo that or break pages. For this name:

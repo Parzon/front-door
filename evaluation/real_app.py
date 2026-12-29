@@ -10,6 +10,7 @@ Prints one line of JSON for each step.
 import argparse
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -27,7 +28,8 @@ from edge import Edge  # noqa: E402
 from front_door.settings import Service, Settings  # noqa: E402
 from front_door.wire import Patience  # noqa: E402
 
-PORT = 9979
+with socket.create_server(("127.0.0.1", 0)) as free:
+    PORT = free.getsockname()[1]
 TALK = "orchestratorApp.talk"
 AGENTS = """[[agent]]
 id = "server"

@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 from door import PASSWORD, Standin
@@ -117,6 +118,66 @@ def test_from_the_set_up_to_a_kill_and_a_new_name(program):
     )
     assert program.command("log-out-all").stdout == "1 logged out.\n"
     program.end()
+
+
+@pytest.fixture
+def on_socket(program, tmp_path):
+    """The same program without a port in its settings."""
+    text = program.config.read_text()
+    program.config.write_text(re.sub(r"(?m)^port = .*\n", "", text, count=1))
+    program.socket = tmp_path / "data" / "door.sock"
+    yield program
+    if program.running and program.running.poll() is None:
+        program.running.kill()
+
+
+def listening_ports(process):
+    """The TCP ports on which a process listens, from what Linux says about it."""
+    links = [os.readlink(one) for one in Path(f"/proc/{process.pid}/fd").iterdir() if one.is_symlink()]
+    held = {link[8:-1] for link in links if link.startswith("socket:[")}
+    rows = [
+        line.split()
+        for name in ("tcp", "tcp6")
+        for line in Path(f"/proc/net/{name}").read_text().splitlines()[1:]
+    ]
+    return [row[1] for row in rows if row[3] == "0A" and row[9] in held]
+
+
+def test_on_its_socket_the_door_takes_no_port_and_shares_with_nobody(on_socket):
+    on_socket.command("setup")
+    on_socket.start()
+    assert listening_ports(on_socket.running) == []
+    assert (
+        on_socket.socket.stat().st_mode & 0o777 == 0o600
+        and on_socket.socket.parent.stat().st_mode & 0o777 == 0o700
+    )
+
+
+def test_a_second_door_does_not_take_the_place_of_the_first(on_socket):
+    on_socket.command("setup")
+    on_socket.start()
+    second = on_socket.command("serve")
+    assert second.returncode == 1 and "runs already" in second.stderr
+    assert "The door answers" in on_socket.command("status").stdout
+
+
+def test_a_killed_door_comes_back_and_nobody_answers_meanwhile(on_socket):
+    on_socket.command("setup")
+    on_socket.start()
+    on_socket.end(signal.SIGKILL)
+    assert on_socket.socket.exists(), "a kill leaves the socket behind"
+    assert "DOES NOT ANSWER" in on_socket.command("status").stdout
+    on_socket.start()
+    assert "The door answers" in on_socket.command("status").stdout
+
+
+def test_something_else_in_the_place_is_left_alone(on_socket):
+    on_socket.command("setup")
+    on_socket.socket.write_text("mine")
+    failed = on_socket.command("serve")
+    assert (
+        failed.returncode == 1 and "not a socket" in failed.stderr and on_socket.socket.read_text() == "mine"
+    )
 
 
 def test_a_damaged_file_stops_the_service_and_a_new_set_up_repairs_it(program, tmp_path):

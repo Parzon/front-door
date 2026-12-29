@@ -36,10 +36,15 @@ class Settings:
     origin: str
     data: Path
     services: tuple[Service, ...]
-    port: int = 9970
+    port: int | None = None
     visitor_header: str = "cf-connecting-ip"
     zone: ZoneInfo = ZoneInfo("UTC")
     fresh_login_agents: tuple[str, ...] = ()
+
+    @property
+    def socket(self) -> Path:
+        """Where the door answers when there is no `port`."""
+        return self.data / "door.sock"
 
     @property
     def host(self) -> str:
@@ -117,7 +122,7 @@ def _settings(values: dict[str, Any]) -> Settings:
         origin=check_origin(_of(values, "origin", str, "")),
         data=Path(_of(values, "data", str, "~/.local/share/front-door")).expanduser(),
         services=tuple(sorted(services, key=lambda service: -len(service.path))),
-        port=_port(values, 9970),
+        port=_port(values, 0) if "port" in values else None,
         visitor_header=header,
         zone=zone,
         fresh_login_agents=agents,

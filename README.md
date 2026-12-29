@@ -2,15 +2,15 @@
 
 The login in front of a private web app, so that it can stand on the public internet. For one person and one server.
 
-**Status:** built and tested on one machine on 29 December 2026. Not yet used from an iPhone.
+**Status:** built and tested on one machine on 29 December 2026. In front of a voice agent since the same evening.
 
 ## What it does
 
 A program on your server listens on 127.0.0.1 and trusts whoever reaches it. Front door stands before it. Every request without a session gets the login page or a 401, and learns nothing else. You get in with Face ID, or with a password.
 
 ```
-phone -> Cloudflare (or Tailscale Funnel, or a relay) -> front-door 127.0.0.1:9970 -> your app 127.0.0.1:9960
-                                                                                  \-> a second one under /panel/
+phone -> Cloudflare (or Tailscale Funnel, or a relay) -> front-door (a Unix socket) -> your app 127.0.0.1:9960
+                                                                                   \-> a second one under /panel/
 ```
 
 ```
@@ -45,7 +45,7 @@ uv run front-door setup                                     # prints an address;
 uv run front-door serve
 ```
 
-Something must bring the public name to 127.0.0.1:9970: see [docs/deploy/](docs/deploy/) for a Cloudflare Tunnel and [docs/moving.md](docs/moving.md) for the other ways.
+Something must bring the public name to the door's socket, `~/.local/share/front-door/door.sock`: see [docs/deploy/](docs/deploy/) for a Cloudflare Tunnel and [docs/moving.md](docs/moving.md) for the other ways.
 
 | Command | What for |
 |---|---|

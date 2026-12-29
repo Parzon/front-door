@@ -87,6 +87,27 @@ def test_from_the_set_up_to_one_tap(door, browser):
     assert chrome.run("location.href") == f"{ORIGIN}/some/page?listen&a=1", "back to where the owner was"
 
 
+def test_a_question_that_ran_out_does_not_make_the_key_forgotten(door, browser):
+    door.set_up()
+    chrome = browser()
+    chrome.open(f"{ORIGIN}/")
+    log_in(chrome)
+    chrome.click(ID.format("add"))
+    chrome.until(IN)
+    chrome.open(f"{ORIGIN}/front-door/")
+    chrome.click(ID.format("leave"))
+    chrome.until(LOGIN)
+    chrome.until(
+        "performance.getEntriesByName(location.origin + '/front-door/passkey/question').length === 1"
+    )
+    door.clock.now += 6 * 60
+    chrome.click(ID.format("face"))
+    chrome.until("document.getElementById('line').textContent.startsWith('That did not work')")
+    assert chrome.run("localStorage.getItem('front-door-key')") == "1"
+    chrome.click(ID.format("face"))
+    chrome.until(IN)
+
+
 def test_a_wrong_password_is_said_and_the_right_one_leads_on(door, browser):
     door.set_up()
     chrome = browser(looks=False)

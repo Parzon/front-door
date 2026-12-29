@@ -14,6 +14,7 @@ from front_door.house import House
 from front_door.limits import Allowance
 from front_door.pages import HOME, INSIDE, LOGIN, OPEN, POLICY, Page
 from front_door.passing import MARK, Headers, head_bytes, service_of
+from front_door.place import clear
 from front_door.relay import SessionEndedError, SilentError, relay
 from front_door.sessions import Session, token_in
 from front_door.visitor import visitor_of
@@ -56,7 +57,14 @@ class Door:
         self._https: Headers = (("Strict-Transport-Security", "max-age=31536000"),) if is_https else ()
 
     async def listen(self) -> asyncio.Server:
-        """Begin to answer on 127.0.0.1, and only there: that is why the visitor's address may be believed."""
+        """Begin to answer on the socket, or on a port of 127.0.0.1, and nowhere else: that is why the visitor's address
+        may be believed."""
+        if self._settings.port is None:
+            path = self._settings.socket
+            clear(path)
+            server = await asyncio.start_unix_server(self._connected, path, limit=MOST_HEAD_BYTES)
+            path.chmod(0o600)
+            return server
         return await asyncio.start_server(
             self._connected, "127.0.0.1", self._settings.port, limit=MOST_HEAD_BYTES
         )

@@ -47,8 +47,7 @@ $("password-form").addEventListener("submit", async (event) => {
 $("face").addEventListener("click", async () => {
   const answer = await during("Look at your phone", showFace);
   if (answer.ok) { remembered.key = true; goOn(); return; }
-  if (answer.status === 401) remembered.key = false;
-  say(answer.status === 401 ? "This key is not known here. Use the password." : answer.value.error, "wrong");
+  say(answer.status === 401 ? "That did not work. Try again, or use the password." : answer.value.error, "wrong");
 });
 
 $("set-up-form").addEventListener("submit", async (event) => {

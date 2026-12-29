@@ -15,7 +15,11 @@ def test_the_example_can_be_read():
     from pathlib import Path
 
     found = read_settings(Path(__file__).parents[1] / "settings.example.toml")
-    assert found.port == 9970 and found.host == found.name == "agent.example.org"
+    assert (
+        found.port is None
+        and found.socket.name == "door.sock"
+        and found.host == found.name == "agent.example.org"
+    )
 
 
 def test_the_longest_path_comes_first(tmp_path):
@@ -53,6 +57,13 @@ def test_wrong_settings_are_named(tmp_path, text):
 def test_only_a_real_origin_is_a_name(origin):
     with pytest.raises(SettingsError):
         check_origin(origin)
+
+
+def test_a_port_is_used_only_when_it_is_named(tmp_path):
+    assert settings(tmp_path, LEAST).port is None
+    assert settings(tmp_path, "port = 29970\n" + LEAST).port == 29970
+    with pytest.raises(SettingsError):
+        settings(tmp_path, "port = 0\n" + LEAST)
 
 
 def test_a_new_name_changes_one_line_and_nothing_else(tmp_path):

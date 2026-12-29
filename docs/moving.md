@@ -5,7 +5,7 @@ The door is tied to its public name in one place: `origin` in `~/.config/front-d
 **What stays:** the password, the limits, the record. **What goes:** every session and every passkey. A passkey belongs to a name; no other name can use it.
 
 ## The steps, whatever the way
-1. Bring the new name to 127.0.0.1:9970 (one of the three ways below).
+1. Bring the new name to the door (one of the three ways below).
 2. `front-door rename https://NEW-NAME`. It changes the settings, ends the sessions and lets go of the old keys.
 3. If the way is another one, set `visitor_header` in the settings as the table says.
 4. `systemctl --user restart front-door`, then `front-door status`.
@@ -41,8 +41,9 @@ What the [official page](https://tailscale.com/kb/1223/funnel) said on 29 Decemb
 
 A port is either public or for the tailnet, never both. **On this server all three are used today** (443 voice agent, 8443 Flight Deck, 10000 Apple Bridge, each for the tailnet only), so one must be given up first; 443 is the natural one, because the voice agent is then reached through the door.
 1. In the admin console: HTTPS certificates on, and the `funnel` attribute for this machine. The first `tailscale funnel` command leads there.
-2. `tailscale serve --https=443 off`, then `tailscale funnel --bg --https=443 http://127.0.0.1:9970`.
-3. `front-door rename https://MACHINE.TAILNET.ts.net` (with `:8443` or `:10000` at the end for those ports), `visitor_header = "x-forwarded-for"`, restart.
+2. Funnel leads to a port. (Tailscale can use a socket too, but then it changes the Host, by its [source](https://github.com/tailscale/tailscale/blob/main/ipn/ipnlocal/serve.go), and the door refuses.) So write `port = 29970` into the settings and **reserve that number**: when the door is down, strangers would reach any other program that listens there. Better still, stop Funnel whenever the door is stopped for long.
+3. `tailscale serve --https=443 off`, then `tailscale funnel --bg --https=443 http://127.0.0.1:29970`.
+4. `front-door rename https://MACHINE.TAILNET.ts.net` (with `:8443` or `:10000` at the end for those ports), `visitor_header = "x-forwarded-for"`, restart.
 
 To know:
 - **Look twice at the number after `http://127.0.0.1:`.** Any other one makes a program public that has no login.
@@ -52,7 +53,7 @@ To know:
 
 ## 3. A small rented server as a relay
 Any small server with a public address, a domain that points to it, and [Caddy](https://caddyserver.com). This machine opens the connection outwards, so no port is opened here.
-1. On this machine, as a service: `ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -R 127.0.0.1:9970:127.0.0.1:9970 relay@RELAY`, with a key that may do nothing but this (`restrict,port-forwarding,permitlisten="127.0.0.1:9970"` in the relay's `authorized_keys`).
+1. On this machine, as a service: `ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -R 127.0.0.1:9970:/home/YOU/.local/share/front-door/door.sock relay@RELAY`, with a key that may do nothing but this (`restrict,port-forwarding,permitlisten="127.0.0.1:9970"` in the relay's `authorized_keys`).
 2. On the relay, the whole `Caddyfile`:
    ```
    agent.new-domain.org {

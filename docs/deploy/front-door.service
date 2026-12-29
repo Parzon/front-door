@@ -4,7 +4,7 @@
 #   this file to ~/.config/systemd/user/, then
 #   systemctl --user daemon-reload && systemctl --user enable --now front-door
 [Unit]
-Description=front-door: the login before the voice agent, on 127.0.0.1:9970
+Description=front-door: the login before the voice agent, on a socket of its own
 After=network.target orchestrator.service
 StartLimitIntervalSec=300
 StartLimitBurst=20

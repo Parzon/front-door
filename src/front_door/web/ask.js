@@ -16,8 +16,8 @@ export const hasKeys = () => Boolean(globalThis.PublicKeyCredential?.parseReques
 export const canLook = async () => hasKeys() && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false);
 
 // A phone shows its Face ID question only right after a touch, and an answer from far away can come too late for that. So
-// the question is fetched before the touch. It counts for five minutes; it is fetched anew after four.
-const LASTS_MS = 4 * 60_000;
+// the question is fetched before the touch. It counts for five minutes; it is fetched anew after two, so that there is time to answer.
+const LASTS_MS = 2 * 60_000;
 const ready = new Map();
 
 /** Fetch the question for `showFace` ("passkey/question") or `addFace` ("passkey/offer") ahead of the touch. */
