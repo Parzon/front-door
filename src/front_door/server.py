@@ -177,11 +177,8 @@ class Door:
     async def _stranger(self, head: Head, wire: Wire) -> None:
         """The same for every address, whether there is something behind it or not. The status is 401, so that the
         service worker of an app never keeps the login page as if it were the app."""
-        if (
-            head.method in ("GET", "HEAD")
-            and not head.path.startswith(("/api/", "/v1/"))
-            and head.path != "/health"
-        ):
+        is_page = "/api/" not in head.path and not head.path.startswith("/v1/") and head.path != "/health"
+        if head.method in ("GET", "HEAD") and is_page:
             await self._page(head, wire, LOGIN, status=401)
         else:
             await self._json(wire, 401, {"error": "Please log in again."}, mark="login")

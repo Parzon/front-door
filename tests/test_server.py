@@ -46,7 +46,7 @@ def test_there_or_not_is_the_same_for_a_stranger(door):
     assert len(pages) == 1
     calls = {
         (got.body, tuple(got.headers))
-        for path in ("/api/agents", "/api/nothing", "/health")
+        for path in ("/api/agents", "/api/nothing", "/health", "/panel/api/state", "/feed/api/x")
         for got in [door.ask("GET", path)]
     }
     assert len(calls) == 1
