@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1 - 29 December 2026
+- **The door answers on a socket of its own, not on a port.** Another program can no longer stand behind the tunnel by accident. To move: take `port` out of the settings, set `service: unix:/home/YOU/.local/share/front-door/door.sock` in the tunnel's settings, restart both. With `port` in the settings all stays as it was.
+- Face ID is the first button, and its question is there before the touch, as phones want it.
+- Only one door can run at a time.
+- An idle connection is kept for 5 minutes, so that the program in front is the one who closes it.
+
 ## 0.1.0 - 29 December 2026
 - The login: password, Face ID and other passkeys, sessions, a page with the devices, a record.
 - Limits for each address and for all strangers together, kept over restarts.

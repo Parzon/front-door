@@ -20,8 +20,9 @@ class GoneError(ConnectionError):
 class Patience:
     """How many seconds the door waits, and for what."""
 
-    idle: float = 120.0
-    """for the next request on an open connection; longer than cloudflared's 90, so that it is the one who closes"""
+    idle: float = 300.0
+    """for the next request on an open connection. The program in front must be the one who closes (cloudflared after
+    60 s as we set it, Tailscale after 90, Caddy after 120): when the door does, a POST at that moment is lost"""
     head: float = 10.0
     """for a whole head, from its first byte"""
     piece: float = 15.0

@@ -180,7 +180,7 @@ class Running:
         address: str = "203.0.113.7",
     ) -> Got:
         """One request as cloudflared would send it."""
-        with socket.create_connection(("127.0.0.1", self.port), timeout=20) as connection:
+        with socket.create_connection(("127.0.0.1", self.port), timeout=90) as connection:
             connection.sendall(request(method, target, body, headers, address))
             return parse(read_all(connection), method)
 

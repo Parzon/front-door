@@ -3,7 +3,7 @@
 #   this file to ~/.config/systemd/user/front-door-tunnel.service, then
 #   systemctl --user daemon-reload && systemctl --user enable --now front-door-tunnel
 [Unit]
-Description=front-door tunnel: brings the public name to 127.0.0.1:9970 and nothing else
+Description=front-door tunnel: brings the public name to the login's socket and nowhere else
 After=network-online.target front-door.service
 
 [Service]

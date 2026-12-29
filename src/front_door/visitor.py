@@ -26,6 +26,18 @@ def visitor_of(head: Head, header: str) -> str:
     return str(ipaddress.ip_network((int(address), 64), strict=False))
 
 
+def name_of(head: Head, header: str, on_socket: bool) -> str:
+    """The public name that was asked for, in lower case.
+
+    Tailscale calls a program behind a Unix socket "localhost" and writes the real name into X-Forwarded-Host, over
+    whatever a visitor sent there. That is believed only on the socket, which no browser can reach.
+    """
+    host = (head.get("host") or "").lower()
+    if on_socket and host == "localhost" and header == "x-forwarded-for":
+        return (head.get("x-forwarded-host") or "").lower()
+    return host
+
+
 def key_of(text: str) -> str:
     """The same for an address that a person typed. Raises ValueError."""
     network = ipaddress.ip_network(text.strip(), strict=False)

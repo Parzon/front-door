@@ -14,9 +14,10 @@ from front_door.house import House
 from front_door.limits import Allowance
 from front_door.pages import HOME, INSIDE, LOGIN, OPEN, POLICY, Page
 from front_door.passing import MARK, Headers, head_bytes, service_of
+from front_door.place import clear
 from front_door.relay import SessionEndedError, SilentError, relay
 from front_door.sessions import Session, token_in
-from front_door.visitor import visitor_of
+from front_door.visitor import name_of, visitor_of
 from front_door.wire import SMALL, Patience, Wire
 
 MOST_CONNECTIONS = 1500
@@ -56,9 +57,18 @@ class Door:
         self._https: Headers = (("Strict-Transport-Security", "max-age=31536000"),) if is_https else ()
 
     async def listen(self) -> asyncio.Server:
-        """Begin to answer on 127.0.0.1, and only there: that is why the visitor's address may be believed."""
+        """Begin to answer on the socket, or on a port of 127.0.0.1, and nowhere else: that is why the visitor's address
+        may be believed."""
+        if self._settings.port is None:
+            path = self._settings.socket
+            clear(path)
+            server = await asyncio.start_unix_server(
+                self._connected, path, limit=MOST_HEAD_BYTES, backlog=MOST_CONNECTIONS
+            )
+            path.chmod(0o600)
+            return server
         return await asyncio.start_server(
-            self._connected, "127.0.0.1", self._settings.port, limit=MOST_HEAD_BYTES
+            self._connected, "127.0.0.1", self._settings.port, limit=MOST_HEAD_BYTES, backlog=MOST_CONNECTIONS
         )
 
     async def stop(self) -> None:
@@ -127,7 +137,8 @@ class Door:
 
     async def _route(self, head: Head, wire: Wire) -> None:
         now = self._clock()
-        if (head.get("host") or "").lower() != self._settings.host:
+        settings = self._settings
+        if name_of(head, settings.visitor_header, on_socket=settings.port is None) != settings.host:
             raise RefusedError(403, "this name is not answered here")
         address = visitor_of(head, self._settings.visitor_header)
         origin = head.get("origin")
@@ -169,11 +180,8 @@ class Door:
     async def _stranger(self, head: Head, wire: Wire) -> None:
         """The same for every address, whether there is something behind it or not. The status is 401, so that the
         service worker of an app never keeps the login page as if it were the app."""
-        if (
-            head.method in ("GET", "HEAD")
-            and not head.path.startswith(("/api/", "/v1/"))
-            and head.path != "/health"
-        ):
+        is_page = "/api/" not in head.path and not head.path.startswith("/v1/") and head.path != "/health"
+        if head.method in ("GET", "HEAD") and is_page:
             await self._page(head, wire, LOGIN, status=401)
         else:
             await self._json(wire, 401, {"error": "Please log in again."}, mark="login")

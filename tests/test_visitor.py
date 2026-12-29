@@ -1,7 +1,7 @@
 import pytest
 
 from front_door.head import Head, RefusedError
-from front_door.visitor import key_of, visitor_of
+from front_door.visitor import key_of, name_of, visitor_of
 
 
 def visitor(value, header="cf-connecting-ip"):
@@ -43,3 +43,19 @@ def test_what_a_person_types_means_the_same():
     assert key_of("2001:db8:1:2::/64") == key_of("2001:db8:1:2::9") == "2001:db8:1:2::/64"
     with pytest.raises(ValueError):
         key_of("somebody")
+
+
+def test_the_name_behind_tailscale_on_a_socket():
+    def name(host, forwarded, header="x-forwarded-for", on_socket=True):
+        return name_of(Head("GET", "/", (("host", host), ("x-forwarded-host", forwarded))), header, on_socket)
+
+    assert name("localhost", "Box.tail.ts.net:8443") == "box.tail.ts.net:8443"
+    assert name("agent.example.org", "evil.example") == "agent.example.org"
+    assert name("evil.example", "agent.example.org") == "evil.example", "only for localhost"
+    assert name("localhost", "agent.example.org", on_socket=False) == "localhost", (
+        "a browser can reach a port"
+    )
+    assert name("localhost", "agent.example.org", header="cf-connecting-ip") == "localhost"
+    assert name_of(Head("GET", "/", (("host", "localhost"),)), "x-forwarded-for", True) == ""
+    twice = Head("GET", "/", (("host", "localhost"), ("x-forwarded-host", "a"), ("x-forwarded-host", "b")))
+    assert name_of(twice, "x-forwarded-for", True) == ""

@@ -1,11 +1,12 @@
 // The login page. It stands at every address of this host, so "back to where you were" is: load this address again.
 
-import { addFace, ask, canLook, hasKeys, remembered, showFace } from "./ask.js";
+import { addFace, ask, canLook, hasKeys, prepare, remembered, showFace } from "./ask.js";
 import { globe } from "./globe.js";
 
 const $ = (id) => document.getElementById(id);
 const look = globe($("globe"));
 const AGAIN = "front-door-again";
+let faceFailed = false;
 
 function say(text, state = "ready") {
   $("line").textContent = text;
@@ -29,13 +30,21 @@ async function during(text, act) {
 }
 
 async function welcome() {
-  if (!remembered.key && await canLook()) { say(""); show("offer"); } else goOn();
+  if (remembered.key || !(await canLook())) { goOn(); return; }
+  await prepare("passkey/offer");
+  say("");
+  show("offer");
 }
 
 $("password-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const answer = await during("One moment", () => ask("login", { password: $("password").value }));
-  if (answer.ok) { $("password").value = ""; await welcome(); return; }
+  if (answer.ok) {
+    $("password").value = "";
+    if (faceFailed) remembered.key = false;                              // the key may be gone here: offer a new one
+    await welcome();
+    return;
+  }
   say(answer.status === 401 ? "That did not work. Try again." : answer.value.error, "wrong");
   $("password").value = "";
   $("password").focus();
@@ -44,8 +53,8 @@ $("password-form").addEventListener("submit", async (event) => {
 $("face").addEventListener("click", async () => {
   const answer = await during("Look at your phone", showFace);
   if (answer.ok) { remembered.key = true; goOn(); return; }
-  if (answer.status === 401) remembered.key = false;
-  say(answer.status === 401 ? "This key is not known here. Use the password." : answer.value.error, "wrong");
+  faceFailed ||= answer.status === 401;
+  say(answer.status === 401 ? "That did not work. Try again, or use the password." : answer.value.error, "wrong");
 });
 
 $("set-up-form").addEventListener("submit", async (event) => {
@@ -80,10 +89,10 @@ if (code) {
   show("set-up");
 } else {
   $("face").hidden = !hasKeys();
-  if (remembered.key) $("login").classList.add("has-key"); else $("login").append($("face"));
-  if (!remembered.key) $("face").classList.add("quiet");
+  if (await canLook()) $("login").classList.add("has-key");               // Face ID first, the password under it
+  else { $("login").append($("face")); $("face").classList.add("quiet"); }
   // A link from another app or page loads this without the cookie, although the owner is inside.
   const { value } = await ask("who");
   if (value.inside && !wasHereJustNow()) goOn();
-  else { say(""); show("login"); }
+  else { say(""); show("login"); if (hasKeys()) void prepare("passkey/question"); }
 }

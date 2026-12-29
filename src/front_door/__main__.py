@@ -1,6 +1,6 @@
 """Command line entry point.
 
-    front-door serve                 answer on 127.0.0.1 until stopped
+    front-door serve                 answer until stopped
     front-door setup [--again]       print an address where the owner chooses the password
     front-door status                who is inside, who tried, who is blocked
     front-door blocked               the addresses that have to wait
@@ -18,6 +18,7 @@ import http.client
 import json
 import logging
 import signal
+import socket
 import sys
 import time
 from collections.abc import Sequence
@@ -25,6 +26,7 @@ from pathlib import Path
 
 from front_door import __version__
 from front_door.house import House
+from front_door.place import PlaceError, only_one
 from front_door.server import Door
 from front_door.settings import DEFAULT_FILE, Settings, SettingsError, read_settings, write_origin
 from front_door.store import StoreError, put_aside
@@ -43,7 +45,7 @@ def _parser() -> argparse.ArgumentParser:
         "--config", type=Path, default=DEFAULT_FILE, help=f"the settings; default {DEFAULT_FILE}"
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("serve", help="answer on 127.0.0.1 until stopped")
+    commands.add_parser("serve", help="answer until stopped")
     setup = commands.add_parser("setup", help="print an address where the owner chooses the password")
     setup.add_argument("--again", action="store_true", help="replace everything, and end every session now")
     commands.add_parser("status", help="who is inside, who tried, who is blocked")
@@ -69,9 +71,25 @@ def _state(house: House, now: float, answers: bool | None = None) -> State:
     )
 
 
+class _Connection(http.client.HTTPConnection):
+    """To the door, wherever it answers."""
+
+    def __init__(self, settings: Settings) -> None:
+        super().__init__("127.0.0.1", settings.port, timeout=5)
+        self._settings = settings
+
+    def connect(self) -> None:
+        if self._settings.port is not None:
+            super().connect()
+            return
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(str(self._settings.socket))
+
+
 def _answers(settings: Settings) -> bool:
     """Whether the service answers a stranger in the way it should."""
-    connection = http.client.HTTPConnection("127.0.0.1", settings.port, timeout=5)
+    connection = _Connection(settings)
     try:
         connection.request("GET", "/", headers={"Host": settings.host, settings.visitor_header: "127.0.0.1"})
         answer = connection.getresponse()
@@ -89,7 +107,8 @@ async def _serve(house: House) -> None:
     door = Door(house)
     server = await door.listen()
     settings = house.settings
-    logging.info("answering for %s on 127.0.0.1:%d", settings.origin, settings.port)
+    place = settings.socket if settings.port is None else f"127.0.0.1:{settings.port}"
+    logging.info("answering for %s on %s", settings.origin, place)
     await stop.wait()
     server.close()
     await door.stop()
@@ -102,8 +121,15 @@ def _set_up(settings: Settings, again: bool, now: float) -> int:
     except StoreError:
         if not again:
             raise
-        put_aside(settings.data, str(int(now)))
-        house = House(settings, now)
+        try:
+            with only_one(
+                settings.data
+            ):  # a door that runs keeps the old file open, and everybody in it inside
+                put_aside(settings.data, str(int(now)))
+                house = House(settings, now)
+        except PlaceError as error:
+            why = "The file is damaged, and the door that runs still uses it. Stop it first, then do this again:"
+            raise PlaceError(f"{why}\n  systemctl --user stop front-door") from error
     try:
         if house.owner.is_set_up and not again:
             print(
@@ -127,7 +153,7 @@ def _rename(file: Path, origin: str, now: float) -> int:
         f"The door is now called {read_settings(file).origin}. The password stays, every device is logged out."
     )
     print("1. Restart the service: systemctl --user restart front-door")
-    print("2. Send the new name to 127.0.0.1 (docs/moving.md)")
+    print("2. Bring the new name to the door (docs/moving.md)")
     print("3. Log in there with the password, and add Face ID again")
     return 0
 
@@ -150,7 +176,8 @@ def _with_house(arguments: argparse.Namespace, house: House, now: float) -> int:
     if arguments.command == "serve":
         if not house.owner.is_set_up:
             logging.warning("there is no password yet: run front-door setup")
-        asyncio.run(_serve(house))
+        with only_one(house.settings.data):
+            asyncio.run(_serve(house))
     elif arguments.command == "status":
         answers = _answers(house.settings)
         print(status(_state(house, now, answers), house.settings.zone))
@@ -199,7 +226,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _with_house(arguments, house, now)
         finally:
             house.close()
-    except (SettingsError, StoreError, OSError, ValueError) as error:
+    except (SettingsError, StoreError, PlaceError, OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
 

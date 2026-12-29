@@ -1,6 +1,6 @@
 [project]
 name = "front-door"
-version = "0.1.0"
+version = "0.1.1"
 description = "The login in front of a private web app, so that it can stand on the public internet"
 readme = "README.md"
 requires-python = ">=3.12"

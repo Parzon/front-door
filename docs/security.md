@@ -23,6 +23,8 @@ Written for the time when the agent behind this door can read the owner's mail. 
 | A page or a mail that the agent reads | Not the door's work: the app escapes what it shows, and its policy allows no foreign script | **A hole in the app or in the panel is a hole in both:** they share one address and one session. Within 10 minutes of a confirmation it could also switch things |
 | Cloudflare | Nothing: TLS ends there | It could read what passes, **also the password and the mail that is read out**. With Tailscale Funnel TLS ends on this machine: [moving.md](moving.md) |
 | A program under the owner's account on the server | Nothing: it can ask the services directly and read the file | Such a program is inside already |
+| Another program on the server that listens where the door should be | The tunnel leads to a socket in the door's folder, which only the door makes, and only one door can run | With `port` in the settings: that number must be reserved |
+| Another account on the server | The folder has mode 700, so it cannot reach the socket and claim another visitor's address | With `port` it could |
 | Somebody with the disk or a backup | Hashes only | The disk is not encrypted, as far as this program knows. An old copy of the file brings back sessions that were ended: after restoring one, run `front-door setup --again` |
 
 ## What was tried
@@ -36,7 +38,7 @@ Written for the time when the agent behind this door can read the owner's mail. 
 | 1,000 passkey answers with one false character, or a wrong type | All 401 |
 | The same right passkey answer 20 times at once | One got in |
 | The same set-up code 10 times at once | One worked |
-| 500 guesses at once from 500 addresses | 30 were looked at; the owner's session went on |
+| 500 guesses at once from 500 addresses | 30 were looked at; the owner's session went on, and a passkey let him in within 0.14 s, 15 times out of 15. A password would have had to wait: 8 s, and more than 20 s when the machine was very busy; after the burst it is closed for an hour |
 | 1,000 senders that send a part and wait | The owner waited 1.0 ms, at most 18 ms. All 1,000 were cut off within 12 seconds |
 | 11,975 false set-up codes and keys while the owner works | The owner waited 7.7 ms, at most 15 ms. Each could have cost a write to the disk; now few do |
 | 20,000 strangers, each from another network | 4,753 answers a second, no growth of memory |
@@ -53,6 +55,8 @@ The tests in `tests/` repeat the rest at every change, in a real Chrome where th
 
 **Found on the way, and repaired:** requests of a sister site carried the cookie; every false code cost a write to the disk; an answer that was waited for could still go out up to 20 seconds after the session had ended; a service that refused early could look like a broken connection.
 
+**Found when it was installed, on 29 December 2026:** a program under test had taken the port of the door, which was not running yet. The tunnel would have led strangers to it without a login. Since then the tunnel leads to a socket that only the door makes.
+
 **Found by a second reader on 29 December 2026, and repaired with a test for each:**
 - A login with the old password that was being checked while the owner ran `front-door setup --again` began a session all the same. The hash is now compared once more in the same step that begins the session. The search for more of the kind found another: a question whose body came slowly could still act for a session that had ended meanwhile, even add a key.
 - The answer to a HEAD could have a body. On a connection that a proxy shares between visitors it would have spoiled the beginning of the next answer.
@@ -63,9 +67,11 @@ The tests in `tests/` repeat the rest at every change, in a real Chrome where th
 - Sixty false codes pushed a stranger's successful login out of the list that the owner sees. Who came in now stands apart from who tried, and `status` and the voice ask "Was that you?" when an address that guessed logs in afterwards.
 - A passkey answer with 11,000 brackets caused an unexpected error (500) and a long entry in the log.
 
+**Third round, over the socket:** no way in. Repaired: `setup --again` with a damaged file did not shut out who was inside while the door ran, and did not say so; now it refuses until the door is stopped. A burst of visitors was refused at the socket. A device whose key had been taken away was never offered a new one.
+
 ## What nobody has tried yet
 - A real iPhone: Face ID, the password manager, the app from the home screen.
-- Cloudflare and `cloudflared` in front. A stand-in did what they do according to their documents.
+- Cloudflare itself with bad intent. The real `cloudflared` 2025.9.1 was tried without the internet (`evaluation/behind_cloudflared.py`): strangers, the owner, 5 MB of sound, events, limits by address, and a door that is killed. Caddy as well.
 
 ## Settings at Cloudflare that matter
 The door marks every answer as private and `no-store` for Cloudflare. These settings of the zone could undo that or break pages. For this name:

@@ -55,3 +55,4 @@ $("add").addEventListener("click", async () => {
 $("leave").addEventListener("click", async () => { await ask("leave"); location.replace("/"); });
 $("end-all").addEventListener("click", async () => { await ask("end-all"); location.replace("/"); });
 await load();
+$("buttons").hidden = false;                                // not before: the list above would push them away under the finger

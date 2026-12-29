@@ -27,7 +27,7 @@ It does not protect against programs that run on the server itself: those reach 
 ```mermaid
 flowchart LR
   tunnel["cloudflared (own tunnel, own settings)"]
-  service["front-door serve (Python), 127.0.0.1:9970"]
+  service["front-door serve (Python), door.sock"]
   command["front-door setup, status, unblock ... (command line)"]
   file[("door.sqlite3, mode 600")]
   voice["orchestrator, 127.0.0.1:9960"]
@@ -53,8 +53,8 @@ The service and the command line share the file and nothing else. The service ke
 
 ```mermaid
 flowchart TB
-  main["__main__"] --> server & house & words
-  server --> desk & relay & wire & visitor & pages & passing & limits
+  main["__main__"] --> server & house & words & place
+  server --> desk & relay & wire & visitor & pages & passing & limits & place
   relay --> wire & passing
   wire --> head
   passing --> head & settings
@@ -74,6 +74,7 @@ flowchart TB
 | `password` | Which passwords are good enough; make and check the hash | yes, but for the salt |
 | `settings` | The settings file; change the public name in it | reads a file |
 | `store` | The SQLite file, its mode, its version, damage | no |
+| `place` | One door at a time; the socket where it answers | files |
 | `record` | The table of what happened | through `store` |
 | `owner` | The password's hash, the set-up code, the door's own secret | through `store` |
 | `sessions` | Devices that are logged in; the cookie | through `store` |
@@ -117,6 +118,8 @@ stateDiagram-v2
 **Room for the owner.** At 1,500 connections the one that has served no session for the longest time is ended for the new one. A connection that answers a session is never ended for that.
 
 **A session** ends at `min(used_at + 30 days, created_at + 90 days)`. `used_at` is written once an hour. `confirmed_at` is the last time that the owner showed the face or the password; for 10 minutes it counts as fresh.
+
+**Only the door can be behind the tunnel.** cloudflared leads to a socket in the door's own folder (mode 700), not to a port. When the door is down nobody answers there, and a stranger gets a 502. A lock lets only one door run, and only its holder may take away a socket that a killed door left behind.
 
 ## Across all levels
 - **Where state lives.** One file. The public name lives in the settings; the file remembers which name its sessions and passkeys belong to, and lets go of them when the name is another one.
