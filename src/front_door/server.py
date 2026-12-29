@@ -20,7 +20,7 @@ from front_door.visitor import visitor_of
 from front_door.wire import SMALL, Patience, Wire
 
 MOST_CONNECTIONS = 1500
-MOST_STRANGERS_WRITING = 64
+MOST_STRANGERS_WRITING, MOST_WRITING_FROM_ONE = 512, 8
 MOST_AT_ONCE_PER_SESSION = 128
 MOST_BODY_BYTES = 30_000_000
 """What the speech service takes: five minutes of sound."""
@@ -46,7 +46,7 @@ class Door:
         self._strangers = Allowance(at_once=120, per_second=2)
         self._owners = Allowance(at_once=1200, per_second=30)
         self._running: Counter[int] = Counter()
-        self._writing = 0
+        self._writing: Counter[str] = Counter()
         self._connections: set[asyncio.Task[None]] = set()
         paths = [service.path for service in self._settings.services if service.path != "/"]
         self._places: Headers = tuple((f"{MARK}-{path.strip('/').title()}", path) for path in paths)
@@ -199,17 +199,12 @@ class Door:
                 del self._running[session.id]
 
     async def _ask_desk(self, head: Head, wire: Wire, visit: Visit) -> None:
-        if visit.session is None:
-            if self._writing >= MOST_STRANGERS_WRITING:
-                raise RefusedError(503, "Try again in a moment.")
-            self._writing += 1
-        try:
-            if (head.get("content-type") or "").partition(";")[0].strip().lower() != "application/json":
-                raise RefusedError(415, "the body must be JSON")
+        if (head.get("content-type") or "").partition(";")[0].strip().lower() != "application/json":
+            raise RefusedError(415, "the body must be JSON")
+        if visit.session:
             body = await wire.small_body(wire.left)
-        finally:
-            if visit.session is None:
-                self._writing -= 1
+        else:
+            body = await self._body_of_stranger(wire, visit.address)
         reply = await self._desk.answer(head.path, visit, body)
         if reply:
             await self._reply(wire, reply)
@@ -217,6 +212,18 @@ class Door:
             await self._json(wire, 404, {"error": "Nothing is here."})
         else:
             await self._stranger(head, wire)
+
+    async def _body_of_stranger(self, wire: Wire, address: str) -> bytes:
+        """Few at a time, so that slow senders cannot take the login from the owner."""
+        if self._writing[address] >= MOST_WRITING_FROM_ONE or self._writing.total() >= MOST_STRANGERS_WRITING:
+            raise RefusedError(503, "Try again in a moment.")
+        self._writing[address] += 1
+        try:
+            return await wire.small_body(wire.left)
+        finally:
+            self._writing[address] -= 1
+            if not self._writing[address]:
+                del self._writing[address]
 
     async def _reply(self, wire: Wire, reply: Reply) -> None:
         more: list[tuple[str, str]] = []

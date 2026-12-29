@@ -1,13 +1,19 @@
 """What happened at the door: logins, failures, blocks. Never a password, a token or a key."""
 
+from collections import Counter
 from dataclasses import dataclass
 
+from front_door.limits import Allowance
 from front_door.store import Store
 
 KEPT_SECONDS = 180 * 24 * 3600
 JOINED_SECONDS = 3600
 MOST_ROWS_PER_HOUR = 200
 MANY = "many others"
+CHEAP = ("refused", "wrong-passkey", "set-up-refused")
+"""What strangers can cause as often as they like. Every line costs a write to the disk, so only some are written at
+once; the others are counted and written with the next one."""
+
 KINDS = {
     "set-up": "The password was chosen",
     "set-up-begun": "A new set-up was begun at the server",
@@ -44,30 +50,39 @@ class Record:
 
     def __init__(self, store: Store) -> None:
         self._store = store
+        self._writes = Allowance(at_once=60, per_second=1)
+        self._held: Counter[str] = Counter()
 
     def add(self, kind: str, now: float, address: str = "", device: str = "") -> None:
         """Write one down. A flood of them cannot fill the disk: equal ones are counted in one row, and beyond
         MOST_ROWS_PER_HOUR all strangers share one."""
         assert kind in KINDS
+        if kind in CHEAP and not self._writes.take("all", now):
+            self._held[kind] += 1
+            return
         with self._store.change() as database:
-            since = now - JOINED_SECONDS
-            rows = database.execute("SELECT count(*) FROM events WHERE at > ?", (since,)).fetchone()[0]
-            if rows >= MOST_ROWS_PER_HOUR and not device:
-                address = MANY
-            joined = None
+            database.execute("DELETE FROM events WHERE at < ?", (now - KEPT_SECONDS,))
+            if held := self._held.pop(kind, 0):
+                self._write(kind, now, MANY, "", held)
+            rows = database.execute(
+                "SELECT count(*) FROM events WHERE at > ?", (now - JOINED_SECONDS,)
+            ).fetchone()[0]
+            self._write(kind, now, address if device or rows < MOST_ROWS_PER_HOUR else MANY, device, 1)
+
+    def _write(self, kind: str, now: float, address: str, device: str, times: int) -> None:
+        with self._store.change() as database:
             if not device:
                 joined = database.execute(
-                    "SELECT id FROM events WHERE at > ? AND kind = ? AND address = ? ORDER BY id DESC LIMIT 1",
-                    (since, kind, address),
-                ).fetchone()
-            if joined:
-                database.execute("UPDATE events SET times = times + 1 WHERE id = ?", joined)
-                return
+                    "UPDATE events SET times = times + ? WHERE id = (SELECT id FROM events WHERE at > ? AND kind = ? AND"
+                    " address = ? ORDER BY id DESC LIMIT 1)",
+                    (times, now - JOINED_SECONDS, kind, address),
+                )
+                if joined.rowcount:
+                    return
             database.execute(
-                "INSERT INTO events (at, kind, address, device, times) VALUES (?, ?, ?, ?, 1)",
-                (now, kind, address, device),
+                "INSERT INTO events (at, kind, address, device, times) VALUES (?, ?, ?, ?, ?)",
+                (now, kind, address, device, times),
             )
-            database.execute("DELETE FROM events WHERE at < ?", (now - KEPT_SECONDS,))
 
     def since(self, at: float, most: int = 1000) -> list[Event]:
         """The newest first."""

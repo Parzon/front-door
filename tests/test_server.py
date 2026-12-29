@@ -12,6 +12,7 @@ from door import HOST, Running, parse, plain, read_all, request
 from front_door.pages import OPEN
 from front_door.passing import private
 from front_door.settings import Service, Settings
+from front_door.wire import Patience
 
 HIDDEN = ("/", "/index.html", "/app.js", "/sw.js", "/health", "/api/news?after=1", "/api/agents", "/v1/models", "/panel/", "/robots.txt",
           "/favicon.ico", "/front-door/", "/front-door/devices.js", "/front-door/nothing", "/.env", "/icons/", "/ICONS/icon-180.png")  # fmt: skip
@@ -201,6 +202,43 @@ def test_a_body_that_does_not_come_is_not_waited_for(door, standin, cookie):
     standin.answer = lambda connection, taken: connection.recv(10**6) and time.sleep(3)
     sound = request("POST", "/api/hear", b"x" * 100, {**cookie, "Content-Length": "100000"})
     assert parse(door.raw(sound)).status == 408
+
+
+def test_slow_senders_of_one_address_do_not_close_the_login_for_others(tmp_path, standin):
+    door = Running(tmp_path / "data", standin.port, patience=Patience())
+    try:
+        door.set_up()
+        slow = request("POST", "/front-door/login", b"{", {"Content-Length": "200"}, "198.51.100.1")
+        held = [socket.create_connection(("127.0.0.1", door.port), timeout=5) for _ in range(9)]
+        for one in held:
+            one.sendall(slow)
+        assert parse(read_all(held[-1])).status == 503
+        assert door.post("passkey/question", {}, address="198.51.100.2").status == 200
+        for one in held:
+            one.close()
+    finally:
+        door.close()
+
+
+def test_the_address_of_the_visitor_behind_funnel_or_a_relay(tmp_path, standin):
+    settings = Settings(
+        f"https://{HOST}:10000",
+        tmp_path / "data",
+        (Service("voice", "/", standin.port),),
+        visitor_header="x-forwarded-for",
+    )
+    door = Running(tmp_path / "data", 0, settings)
+    try:
+        own = {"Host": f"{HOST}:10000", "Origin": f"https://{HOST}:10000", "CF-Connecting-IP": "9.9.9.9"}
+        for _ in range(5):
+            assert door.post("login", {}, **own, **{"X-Forwarded-For": "1.2.3.4, 198.51.100.1"}).status == 401
+        assert door.post("login", {}, **own, **{"X-Forwarded-For": "198.51.100.1"}).status == 429
+        assert door.post("login", {}, **own, **{"X-Forwarded-For": "198.51.100.2"}).status == 401
+        assert door.post("login", {}, **own).status == 400, (
+            "without the header nobody is let through uncounted"
+        )
+    finally:
+        door.close()
 
 
 def test_a_large_sound_arrives_whole(door, standin, cookie):

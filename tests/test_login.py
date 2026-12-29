@@ -203,11 +203,16 @@ def test_the_record_says_what_happened_and_no_secret(door, tmp_path):
 def test_a_flood_of_strangers_does_not_fill_the_disk(door):
     house = door.house()
     for i in range(1000):
+        house.record.add("wrong-password", door.clock(), f"2001:db8:{i:x}::/64")
+    assert len(house.record.since(0, most=5000)) == 201
+    for i in range(1000):
         house.record.add("wrong-passkey", door.clock(), f"2001:db8:{i:x}::/64")
+    door.clock.now += 10
+    house.record.add("wrong-passkey", door.clock(), "203.0.113.7")
     events = house.record.since(0, most=5000)
     house.close()
-    assert len(events) == 201
-    assert sum(one.times for one in events) == 1000
+    assert len(events) == 202
+    assert sum(one.times for one in events) == 2001, "every one is counted"
 
 
 def test_login_needs_our_own_page(door):

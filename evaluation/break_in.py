@@ -138,7 +138,7 @@ def broken_keys(door: Running, cookie: str, rounds: int) -> None:
     tell("the same right answer 20 times at once", dict(got), got[200] == 1)
 
 
-def the_set_up_code(door: Running) -> str:
+def the_set_up_code(door: Running) -> tuple[str, str]:
     house = door.house()
     code = house.begin_set_up(door.clock())
     house.close()
@@ -151,7 +151,7 @@ def the_set_up_code(door: Running) -> str:
         dict(Counter(one.status for one in got)),
         sum(one.status == 200 for one in got) == 1,
     )
-    return next(one.cookie for one in got if one.status == 200)
+    return next((one.cookie, f"{PASSWORD} {i}") for i, one in enumerate(got) if one.status == 200)
 
 
 def guessing(door: Running, cookie: str) -> None:
@@ -217,6 +217,34 @@ def slow_ones(door: Running, cookie: str) -> None:
     tell("are they cut off after 12 seconds", f"{closed} of 1000", closed == 1000)
 
 
+def writes_by_strangers(door: Running, cookie: str, rounds: int) -> None:
+    """False set-up codes and keys from everywhere: each could cost a write to the disk."""
+    going = True
+
+    def flood_them(part: int) -> int:
+        i = 0
+        while going:
+            name, i = ("set-up", "passkey/login")[i % 2], i + 1
+            door.post(name, {"code": "x"}, address=f"2001:db8:{part:x}:{i:x}::1")
+        return i
+
+    with ThreadPoolExecutor(8) as pool:
+        parts = [pool.submit(flood_them, part) for part in range(8)]
+        times, statuses = [], set()
+        for _ in range(rounds // 40):
+            began = time.monotonic()
+            statuses.add(door.ask("GET", "/", headers={"Cookie": cookie}).status)
+            times.append(time.monotonic() - began)
+        going = False
+        count = sum(part.result() for part in parts)
+    times.sort()
+    tell(
+        f"{count} false codes and keys while the owner works",
+        f"the owner waits {times[len(times) // 2] * 1000:.1f} ms, at most {times[-1] * 1000:.1f} ms",
+        times[-1] < 1 and statuses == {200},
+    )
+
+
 def cache_tricks(door: Running, standin: Standin, cookie: str) -> None:
     """Private answers under names that look like files, which a cache on the way likes to keep."""
     standin.answer = plain(b"private", "Cache-Control: public, max-age=9999")
@@ -275,10 +303,12 @@ def main() -> int:
     standin = Standin()
     door = Running(arguments.work / str(time.time_ns()), standin.port, patience=Patience(), clock=time.time)
     try:
-        cookie = the_set_up_code(door)
+        cookie, password = the_set_up_code(door)
         strange_first_bytes(door)
         broken_heads(door, standin, cookie, arguments.rounds)
         broken_keys(door, cookie, arguments.rounds // 20)
+        cookie = door.post("login", {"password": password}, address="203.0.113.99").cookie  # a new allowance
+        writes_by_strangers(door, cookie, arguments.rounds)
         cache_tricks(door, standin, cookie)
         flood(door, arguments.rounds)
         guessing(door, cookie)

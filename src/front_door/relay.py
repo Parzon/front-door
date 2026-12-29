@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Callable
+from typing import Any
 
 from front_door.head import MOST_HEAD_BYTES, Head, RefusedError, read_answer
 from front_door.passing import MARK, NEEDS_LOGIN, Headers, answer_bytes, request_bytes
@@ -102,6 +103,7 @@ async def _until_answered(
     """Wait for the head of the answer, and look from time to time whether the session still lasts."""
     clock = asyncio.get_running_loop().time
     sent_at = None
+    waiting: set[asyncio.Future[Any]]
     while not answering.done():
         waiting = {answering} if sending.done() else {sending, answering}
         await asyncio.wait(waiting, timeout=patience.look, return_when=asyncio.FIRST_COMPLETED)
