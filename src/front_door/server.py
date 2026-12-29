@@ -163,9 +163,11 @@ class Door:
             task = asyncio.current_task()
             assert task
             self._loose.pop(task, None)
+            wire.trust(True)
             try:
                 await self._inside(head, wire, session, self._renew(token, session, address, now))
             finally:
+                wire.trust(False)
                 self._loose[task] = None
 
     def _renew(self, token: str, session: Session, address: str, now: float) -> Headers:
@@ -295,7 +297,9 @@ class Door:
             *(self._places if mark == "in" else ()),
             *self._https,
         )
-        await wire.write(head_bytes(status, (*own, *headers)) + (body if wire.wants_body else b""))
+        await wire.write(head_bytes(status, (*own, *headers)))
+        if wire.wants_body:
+            await wire.write(body)
 
 
 def _comes_from_elsewhere(head: Head) -> bool:

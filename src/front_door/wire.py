@@ -2,12 +2,18 @@
 
 import asyncio
 import contextlib
+import socket
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 from front_door.head import Head, RefusedError, read_request
 
 PIECE = 64 * 1024
+ON_THE_WAY_TO_A_STRANGER = 4 * 1024
+"""What Linux may hold for somebody who does not read (it takes the double). It counts as memory of the door, and stays
+even after the door has ended the connection, until the other side reads or goes."""
+
+ON_THE_WAY_TO_THE_OWNER = 256 * 1024
 SMALL = 16 * 1024
 """More than any login needs; the largest is a new passkey."""
 
@@ -51,6 +57,8 @@ class Wire:
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, patience: Patience
     ) -> None:
         self._reader, self._writer, self.patience = reader, writer, patience
+        writer.transport.set_write_buffer_limits(high=0)  # `drain` waits until Linux has taken everything
+        self.trust(False)
         self.left = 0
         """Bytes of the present body that have not been read."""
         self.wants_body = True
@@ -109,12 +117,21 @@ class Wire:
             self.left -= len(piece)
             yield piece
 
+    def trust(self, is_owner: bool) -> None:
+        """How much may be on the way: for the owner enough to be quick, for a stranger little."""
+        size = ON_THE_WAY_TO_THE_OWNER if is_owner else ON_THE_WAY_TO_A_STRANGER
+        with contextlib.suppress(OSError):  # the other side has gone already
+            self._writer.get_extra_info("socket").setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, size)
+
     async def write(self, data: bytes) -> None:
-        """Send, and wait until most of it has gone. Raises ConnectionError or TimeoutError."""
+        """Send, piece by piece, and wait until Linux has taken it all. Nothing of it is copied before its turn. Raises
+        ConnectionError or TimeoutError."""
         self.has_answered = True
-        self._writer.write(data)
+        whole = memoryview(data)
         async with asyncio.timeout(self.patience.write):
-            await self._writer.drain()
+            for start in range(0, len(whole), PIECE):
+                self._writer.write(whole[start : start + PIECE])
+                await self._writer.drain()
 
     async def close(self, linger: bool) -> None:
         """Close. With `linger`, keep reading for a moment: a sender in the middle of a body would otherwise lose the
