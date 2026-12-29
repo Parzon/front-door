@@ -3,11 +3,13 @@
 import json
 import os
 import socket
+import sqlite3
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from door import HOST, Running, parse, plain, read_all, request
+from door import HOST, PASSWORD, Running, parse, plain, read_all, request
 
 from front_door.pages import OPEN
 from front_door.passing import private
@@ -187,6 +189,17 @@ def test_two_requests_on_one_connection_stay_two(door, standin, cookie):
     assert [taken.first.split()[1] for taken in standin.taken] == ["/api/say", "/second"]
 
 
+def test_the_answer_to_head_never_has_a_body(door, standin, cookie):
+    """A body after it would be read as the beginning of the next answer on the same connection."""
+    standin.close()
+    for headers in ({}, cookie, {"Host": "wrong.example"}):
+        for path in ("/", "/api/x", "/front-door/", "/front-door/x", "/app.webmanifest"):
+            one = request("HEAD", path, headers=headers, close=False)
+            raw = door.raw(one + request("GET", "/front-door/ask.js"))
+            first, _, rest = raw.partition(b"\r\n\r\n")
+            assert rest == b"" or rest.startswith(b"HTTP/1.1 "), (path, rest[:60])
+
+
 def test_a_head_that_is_too_long_or_too_slow(door):
     long = f"GET / HTTP/1.1\r\nHost: {HOST}\r\nX: {'a' * 40000}\r\n\r\n".encode()
     assert parse(door.raw(long)).status == 431
@@ -204,20 +217,52 @@ def test_a_body_that_does_not_come_is_not_waited_for(door, standin, cookie):
     assert parse(door.raw(sound)).status == 408
 
 
-def test_slow_senders_of_one_address_do_not_close_the_login_for_others(tmp_path, standin):
+@pytest.mark.parametrize("path", ["/front-door/login", "/x"])
+def test_slow_senders_cannot_take_the_places_of_others(tmp_path, standin, monkeypatch, path):
+    """However many half-sent requests there are: the oldest of them makes room, never somebody with a session."""
+    monkeypatch.setattr("front_door.server.MOST_CONNECTIONS", 30)
     door = Running(tmp_path / "data", standin.port, patience=Patience())
+    go_on = threading.Event()
+
+    def answer(connection, taken):
+        assert go_on.wait(10)
+        connection.sendall(plain(b"waited"))
+
     try:
-        door.set_up()
-        slow = request("POST", "/front-door/login", b"{", {"Content-Length": "200"}, "198.51.100.1")
-        held = [socket.create_connection(("127.0.0.1", door.port), timeout=5) for _ in range(9)]
-        for one in held:
-            one.sendall(slow)
-        assert parse(read_all(held[-1])).status == 503
-        assert door.post("passkey/question", {}, address="198.51.100.2").status == 200
+        cookie = {"Cookie": door.set_up()}
+        standin.answer = answer
+        with ThreadPoolExecutor(1) as pool:
+            waiting = pool.submit(door.ask, "GET", "/api/news?after=1", None, cookie)
+            time.sleep(0.2)
+            slow = request("POST", path, b"", {"Content-Length": "100"}, "198.51.100.1", close=False)
+            held = [socket.create_connection(("127.0.0.1", door.port), timeout=5) for _ in range(100)]
+            for one in held:
+                one.sendall(slow)
+            time.sleep(0.2)
+            assert door.post("passkey/question", {}, address="198.51.100.2").status == 200
+            assert door.post("login", {"password": PASSWORD}).status == 200
+            go_on.set()
+            assert waiting.result().body == b"waited"
         for one in held:
             one.close()
     finally:
         door.close()
+
+
+def test_a_body_that_was_not_wanted_brings_one_answer_and_the_end(door):
+    for path in ("/x", "/front-door/x/y", "/api/say"):
+        raw = door.raw(request("POST", path, b"", {"Content-Length": "100"}, close=False))
+        assert raw.count(b"HTTP/1.1 ") == 1 and b"\r\nConnection: close\r\n" in raw, (path, raw)
+
+
+def test_a_full_disk_does_not_shut_the_owner_out(door, standin, cookie, monkeypatch):
+    def fail(*given):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    door.clock.now += 2 * 3600
+    monkeypatch.setattr("front_door.sessions.Sessions.used", fail)
+    got = door.ask("GET", "/", headers=cookie)
+    assert got.status == 200 and got.get("set-cookie") is None
 
 
 def test_the_address_of_the_visitor_behind_funnel_or_a_relay(tmp_path, standin):
@@ -407,17 +452,6 @@ def test_a_second_service_with_its_own_rules(tmp_path, standin):
         assert door.ask("GET", "/panel/").get("x-front-door-panel") is None, "a stranger does not hear of it"
     finally:
         door.close()
-
-
-def test_connections_beyond_the_limit_are_closed_and_the_door_goes_on(door, monkeypatch):
-    monkeypatch.setattr("front_door.server.MOST_CONNECTIONS", 20)
-    held = [socket.create_connection(("127.0.0.1", door.port), timeout=5) for _ in range(20)]
-    time.sleep(0.1)
-    assert door.raw(request("GET", "/")) == b""
-    for one in held:
-        one.close()
-    time.sleep(0.2)
-    assert door.ask("GET", "/").status == 401
 
 
 def test_the_door_listens_on_this_machine_only(door, tmp_path, standin):

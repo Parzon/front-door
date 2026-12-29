@@ -24,7 +24,16 @@ from front_door.store import Store
 
 QUESTION_SECONDS = 5 * 60
 MOST_PASSKEYS = 20
-_WRONG = (ValueError, KeyError, TypeError, AttributeError, IndexError, struct.error, OverflowError)
+_WRONG = (
+    ValueError,
+    KeyError,
+    TypeError,
+    AttributeError,
+    IndexError,
+    struct.error,
+    OverflowError,
+    RecursionError,
+)
 """What the library raises for an answer that is broken or false; every one means no."""
 
 

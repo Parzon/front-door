@@ -1,6 +1,7 @@
 """Drive a real Chrome over its debugging pipe with the standard library only. The same tool as in orchestrator-app."""
 
 import base64
+import fcntl
 import json
 import os
 import select
@@ -35,10 +36,9 @@ class Chrome:
         ]  # fmt: skip
 
         def connect() -> None:
-            os.dup2(read_theirs, 30)
-            os.dup2(write_theirs, 31)
-            os.dup2(30, 3)
-            os.dup2(31, 4)
+            far = [fcntl.fcntl(one, fcntl.F_DUPFD, 100) for one in (read_theirs, write_theirs)]
+            os.dup2(far[0], 3)  # away first: either of them could be 3 or 4 itself
+            os.dup2(far[1], 4)
 
         self._process = subprocess.Popen(
             [PROGRAM, *always, *flags, "about:blank"], preexec_fn=connect, close_fds=False,

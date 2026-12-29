@@ -77,7 +77,7 @@ def test_from_the_set_up_to_one_tap(door, browser):
     chrome.until(
         "document.querySelectorAll('#devices li').length === 1 && document.getElementById('devices').textContent.includes('this one')"
     )
-    assert "Face ID or a fingerprint was added" in chrome.run("document.getElementById('events').textContent")
+    assert "Face ID or a fingerprint was added" in chrome.run("document.getElementById('came').textContent")
     chrome.click(ID.format("leave"))
     chrome.until(LOGIN)
     chrome.open(f"{ORIGIN}/some/page?listen&a=1")

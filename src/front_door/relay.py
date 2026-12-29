@@ -46,11 +46,15 @@ async def relay(
     except (OSError, TimeoutError) as error:
         raise SilentError(f"{service.name} does not listen on port {service.port}") from error
     try:
+        if not may_go_on():
+            raise SessionEndedError(nothing_sent=True)
         writer.write(request_bytes(head, service, needs_login))
         status, headers = await _send(wire, reader, writer, patience, may_go_on)
         length = _length(head, status, headers)
         asks = status == 403 and any(name == NEEDS_LOGIN for name, _ in headers)
-        await wire.write(answer_bytes(status, headers, (*extra, (MARK, "confirm" if asks else "in")), length))
+        ends = (("Connection", "close"),) if wire.left else ()
+        mine = (*extra, (MARK, "confirm" if asks else "in"), *ends)
+        await wire.write(answer_bytes(status, headers, mine, length))
         if head.method != "HEAD" and status not in (204, 304):
             await _answer(reader, wire, length, patience, may_go_on)
     finally:

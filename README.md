@@ -20,8 +20,11 @@ The door answers.
   iPhone, Chrome, since 29 Dec 21:04, last used 29 Dec 21:30
   Mac, Safari, since 29 Dec 21:10, last used 29 Dec 21:10
 Blocked until 29 Dec 21:52: 198.51.100.9
-In the last 24 hours there were 5 wrong tries from 1 address. Nobody got in that way.
-The last things that happened:
+In the last 24 hours there were 5 wrong tries from 1 address. Nobody logged in from there afterwards.
+Who came in, and what was changed:
+  29 Dec 21:10  Logged in with the password (Mac, Safari, 203.0.113.7)
+  29 Dec 21:04  Face ID or a fingerprint was added (iPhone, Chrome, 203.0.113.7)
+What strangers did:
   29 Dec 21:37  Address blocked for a while (198.51.100.9)
   29 Dec 21:37  Wrong password (198.51.100.9), 5 times
 ```

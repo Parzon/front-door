@@ -29,7 +29,8 @@ NO = "That did not work."
 
 @dataclass(frozen=True)
 class Visit:
-    """Who asks: the address, the kind of device, and the session if there is one."""
+    """Who asks: the address, the kind of device, and the session if there is one, looked up after the whole question
+    had arrived. No answer below waits between looking at a session and acting on it."""
 
     address: str
     device: str
@@ -103,12 +104,16 @@ class Desk:
             return Reply(429, {"error": why}, retry_after=error.seconds)
         given = _text(values, "password")
         async with self._one_hash:
-            right = await asyncio.to_thread(passwords.is_right, given, self._house.owner.password_hash())
-        if not right:
-            self._house.tries.wrong(counted, now)
-            return await self._wrong(began)
-        self._house.tries.right(counted)
-        return self._welcome(visit, "login-password")
+            kept = self._house.owner.password_hash()
+            right = await asyncio.to_thread(passwords.is_right, given, kept)
+        with (
+            self._house.store.change()
+        ):  # meanwhile the owner may have begun a new set-up, because of this password
+            if right and self._house.owner.password_hash() == kept:
+                self._house.tries.right(counted)
+                return self._welcome(visit, "login-password")
+        self._house.tries.wrong(counted, now)
+        return await self._wrong(began)
 
     async def _ask_for_passkey(self, visit: Visit, values: dict[str, Any]) -> Reply:
         return Reply(200, self._house.passkeys.question_for_login(self._clock()))
@@ -119,11 +124,12 @@ class Desk:
         if not self._keys.take(visit.address, self._clock()):
             return Reply(429, {"error": "Too many tries. Wait a minute."}, retry_after=60)
         try:
-            self._house.passkeys.check_login(values, self._clock())
+            with self._house.store.change():
+                self._house.passkeys.check_login(values, self._clock())
+                return self._welcome(visit, "login-passkey")
         except PasskeyError:
             self._house.record.add("wrong-passkey", self._clock(), visit.address)
             return await self._wrong(began)
-        return self._welcome(visit, "login-passkey")
 
     async def _wrong(self, began: float) -> Reply:
         await self._sleep(max(0.0, WRONG_TAKES_SECONDS - (self._timer() - began)))
@@ -150,12 +156,13 @@ class Desk:
                 return Reply(400, {"error": why})
             async with self._one_hash:
                 kept = await asyncio.to_thread(passwords.hash_of, given)
-            house.owner.set_up(code, kept, self._clock())
+            with house.store.change():
+                house.owner.set_up(code, kept, self._clock())
+                house.record.add("set-up", self._clock(), visit.address, visit.device)
+                return self._welcome(visit, "login-password")
         except CodeError as error:
             house.record.add("set-up-refused", self._clock(), visit.address)
             return Reply(403, {"error": str(error)})
-        house.record.add("set-up", self._clock(), visit.address, visit.device)
-        return self._welcome(visit, "login-password")
 
     async def _offer_passkey(self, visit: Visit, values: dict[str, Any]) -> Reply:
         assert visit.session
@@ -185,17 +192,23 @@ class Desk:
             }
             for one in house.sessions.all(now)
         ]  # fmt: skip
-        events = [
-            {
-                "at": one.at,
-                "text": KINDS[one.kind],
-                "address": one.address,
-                "device": one.device,
-                "times": one.times,
-            }
-            for one in house.record.since(now - SHOWN_SECONDS, most=50)
-        ]
-        return Reply(200, {"devices": devices, "events": events, "keys": house.passkeys.count()})
+        came, tried = (
+            [
+                {
+                    "at": one.at,
+                    "text": KINDS[one.kind],
+                    "address": one.address,
+                    "device": one.device,
+                    "times": one.times,
+                }
+                for one in events
+            ]
+            for events in (
+                house.record.came(now - SHOWN_SECONDS, 50),
+                house.record.tried(now - SHOWN_SECONDS, 50),
+            )
+        )
+        return Reply(200, {"devices": devices, "came": came, "tried": tried, "keys": house.passkeys.count()})
 
     async def _end(self, visit: Visit, values: dict[str, Any]) -> Reply:
         number = values.get("id")

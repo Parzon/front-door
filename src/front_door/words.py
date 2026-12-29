@@ -1,6 +1,5 @@
 """The state of the door in simple words: for the command line, and to be spoken by a voice."""
 
-from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -16,7 +15,8 @@ FAILURES = ("wrong-password", "wrong-passkey", "set-up-refused")
 
 @dataclass(frozen=True)
 class State:
-    """Everything the words are made from. `answers` is None when nobody has asked the service."""
+    """Everything the words are made from: `came` is who came in and what was changed, `tried` what strangers did, both
+    with the newest first. `answers` is None when nobody has asked the service."""
 
     now: float
     is_set_up: bool
@@ -24,7 +24,8 @@ class State:
     sessions: list[Session]
     blocked: list[Blocked]
     closed_until: float | None
-    events: list[Event]
+    came: list[Event]
+    tried: list[Event]
     answers: bool | None = None
 
 
@@ -49,9 +50,12 @@ def status(state: State, zone: ZoneInfo) -> str:
             f"Passwords are closed for everybody until {_at(state.closed_until, zone)}. Face ID still works."
         )
     lines += [f"Blocked until {_at(one.until, zone)}: {one.address}" for one in state.blocked]
-    lines.append(_failures(state.events, "In the last 24 hours", state.now - DAY))
-    lines.append("The last things that happened:")
-    lines += [f"  {line(event, zone)}" for event in state.events[:10]] or ["  nothing"]
+    lines.append(_failures(state, "In the last 24 hours", state.now - DAY))
+    for title, events in (
+        ("Who came in, and what was changed:", state.came),
+        ("What strangers did:", state.tried),
+    ):
+        lines += [title, *([f"  {line(event, zone)}" for event in events[:8]] or ["  nothing"])]
     return "\n".join(lines)
 
 
@@ -72,15 +76,17 @@ def spoken(request: str, state: State, zone: ZoneInfo) -> tuple[str, str]:
     days = 7 if "week" in words else 1
     since = state.now - days * DAY
     period = "In the last seven days" if days == 7 else "In the last 24 hours"
-    reply = _failures(state.events, period, since)
+    reply = _failures(state, period, since)
     if state.closed_until:
         reply += " Passwords are closed for a while. Face ID still works."
     elif state.blocked:
         reply += f" {_count(len(state.blocked), 'address', 'addresses')} {'is' if len(state.blocked) == 1 else 'are'} blocked."
-    logins = [event for event in state.events if event.kind in LOGINS and event.at >= since]
+    logins = [event for event in state.came if event.kind in LOGINS and event.at >= since]
     if logins:
         reply += f" The last login was from {_article(logins[0].device)}, {_ago(state.now - logins[0].at)}."
-    return reply, "\n".join(f"- {line(event, zone)}" for event in state.events[:10] if event.at >= since)
+    return reply, "\n".join(
+        f"- {line(event, zone)}" for event in [*state.came[:5], *state.tried[:10]] if event.at >= since
+    )
 
 
 def _devices(state: State) -> str:
@@ -90,13 +96,22 @@ def _devices(state: State) -> str:
     return f"{_count(len(names), 'device')} logged in: {'; '.join(names[:5])}."
 
 
-def _failures(events: Iterable[Event], period: str, since: float) -> str:
-    failed = [event for event in events if event.at >= since and event.kind in FAILURES]
+def _failures(state: State, period: str, since: float) -> str:
+    failed = [event for event in state.tried if event.at >= since and event.kind in FAILURES]
     if not failed:
         return f"{period} nobody tried to get in."
     tries = _count(sum(event.times for event in failed), "wrong try", "wrong tries")
-    places = len({event.address for event in failed})
-    return f"{period} there {'was' if tries.startswith('1 ') else 'were'} {tries} from {_count(places, 'address', 'addresses')}. Nobody got in that way."
+    first = {event.address: event.at for event in failed}  # the oldest comes last
+    later = [
+        event
+        for event in state.came
+        if event.kind in LOGINS and event.at >= first.get(event.address, state.now + 1)
+    ]
+    who = "One of them" if len(first) > 1 else "The same address"
+    result = (
+        f"{who} logged in afterwards. Was that you?" if later else "Nobody logged in from there afterwards."
+    )
+    return f"{period} there {'was' if tries.startswith('1 ') else 'were'} {tries} from {_count(len(first), 'address', 'addresses')}. {result}"
 
 
 def _count(number: int, one: str, many: str = "") -> str:

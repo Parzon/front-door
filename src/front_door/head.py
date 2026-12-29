@@ -14,9 +14,9 @@ MOST_TARGET = 4096
 
 _REQUEST = re.compile(rb"([A-Z]{1,16}) (/[\x21-\x7e]*) HTTP/1\.1")
 _STATUS = re.compile(rb"HTTP/1\.[01] ([1-5][0-9][0-9])(?: [\t\x20-\x7e\x80-\xff]*)?")
-_HEADER = re.compile(
-    rb"([!#$%&'*+\-.^_`|~0-9A-Za-z]{1,100}):[ \t]*((?:[\x21-\x7e\x80-\xff](?:[\t\x20-\x7e\x80-\xff]*[\x21-\x7e\x80-\xff])?)?)[ \t]*"
-)
+_HEADER = re.compile(rb"([!#$%&'*+\-.^_`|~0-9A-Za-z]{1,100}):([\t\x20-\x7e\x80-\xff]*)")
+"""The blanks around the value are taken away afterwards: a pattern that does it takes a second for a long line of them."""
+
 _ONCE = frozenset(
     ("host", "origin", "content-length", "content-type", "transfer-encoding", "expect", "range")
 )
@@ -99,7 +99,7 @@ def _split(raw: bytes) -> tuple[bytes, tuple[tuple[str, str], ...]]:
             found := _HEADER.fullmatch(line)
         ):  # also a bare line feed, a folded line, a space before the colon
             raise RefusedError(400, "a header cannot be read")
-        headers.append((found[1].decode("ascii").lower(), found[2].decode("latin-1")))
+        headers.append((found[1].decode("ascii").lower(), found[2].strip(b" \t").decode("latin-1")))
     names = [name for name, _ in headers]
     if any(names.count(name) > 1 for name in _ONCE.intersection(names)):
         raise RefusedError(400, "a header came twice")

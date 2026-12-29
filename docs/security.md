@@ -51,12 +51,21 @@ The tests in `tests/` repeat the rest at every change, in a real Chrome where th
 - a kill during the counting of tries, 20 times: no try is forgotten, the file is whole;
 - the file and the log contain no password, no wrong password and no token.
 
-**Found on the way, and repaired:** requests of a sister site carried the cookie; 64 slow senders could have closed the login for the owner; every false code cost a write to the disk; an answer that was waited for could still go out up to 20 seconds after the session had ended; a service that refused early could look like a broken connection.
+**Found on the way, and repaired:** requests of a sister site carried the cookie; every false code cost a write to the disk; an answer that was waited for could still go out up to 20 seconds after the session had ended; a service that refused early could look like a broken connection.
+
+**Found by a second reader on 29 December 2026, and repaired with a test for each:**
+- A login with the old password that was being checked while the owner ran `front-door setup --again` began a session all the same. The hash is now compared once more in the same step that begins the session. The search for more of the kind found another: a question whose body came slowly could still act for a session that had ended meanwhile, even add a key.
+- The answer to a HEAD could have a body. On a connection that a proxy shares between visitors it would have spoiled the beginning of the next answer.
+- A header with 31,000 blanks and a forbidden character kept the whole door busy for two seconds.
+- 512 half-sent logins closed every login, and 1,520 requests with a body that never came took every connection, also from the owner. Now the connection that has served no session for the longest time makes room: whoever waits on purpose is always older than the owner.
+- After an answer to a body that was not wanted, a second answer could follow on the same connection.
+- With a full disk an owner who was logged in got 503 for everything.
+- Sixty false codes pushed a stranger's successful login out of the list that the owner sees. Who came in now stands apart from who tried, and `status` and the voice ask "Was that you?" when an address that guessed logs in afterwards.
+- A passkey answer with 11,000 brackets caused an unexpected error (500) and a long entry in the log.
 
 ## What nobody has tried yet
 - A real iPhone: Face ID, the password manager, the app from the home screen.
 - Cloudflare and `cloudflared` in front. A stand-in did what they do according to their documents.
-- Somebody other than its builder has not looked for holes.
 
 ## Settings at Cloudflare that matter
 The door marks every answer as private and `no-store` for Cloudflare. These settings of the zone could undo that or break pages. For this name:

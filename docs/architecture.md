@@ -114,6 +114,8 @@ stateDiagram-v2
 
 **A question to a passkey** is `time | random | HMAC(secret, purpose | time | random)`. It needs no memory, so a flood of strangers cannot push out the owner's question. An answer that was right is kept until its question is too old: it counts once.
 
+**Room for the owner.** At 1,500 connections the one that has served no session for the longest time is ended for the new one. A connection that answers a session is never ended for that.
+
 **A session** ends at `min(used_at + 30 days, created_at + 90 days)`. `used_at` is written once an hour. `confirmed_at` is the last time that the owner showed the face or the password; for 10 minutes it counts as fresh.
 
 ## Across all levels

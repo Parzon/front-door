@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from front_door.head import MOST_HEADERS, Head, RefusedError, body_length, read_answer, read_request
@@ -94,3 +96,20 @@ def test_an_answer_is_read_and_a_strange_one_refused():
     for raw in (b"", b"HTTP/1.1 20 OK", b"ICY 200 OK", b"HTTP/1.1 200 OK\nA: b"):
         with pytest.raises(RefusedError):
             read_answer(raw)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        b"X:" + b" " * 32000 + b"\x01",
+        b"X:a" + b" " * 32000 + b"\x01",
+        b"X:" + b"\ta" * 16000 + b"\x01",
+        b"a" * 32000,
+        b"X" + b":" * 32000 + b"\x01",
+    ],
+)
+def test_a_long_line_is_refused_as_fast_as_a_short_one(line):
+    began = time.perf_counter()
+    with pytest.raises(RefusedError):
+        read_request(b"GET / HTTP/1.1\r\n" + line)
+    assert time.perf_counter() - began < 0.05
