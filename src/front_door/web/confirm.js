@@ -29,8 +29,8 @@ function question(why) {
   const close = make("button", { type: "button", className: "quiet", textContent: "Cancel" });
   const dialog = make("dialog", {}, line, face, form, close);
   const host = document.createElement("div");
-  host.attachShadow({ mode: "open" }).append(make("link", { rel: "stylesheet", href: "/front-door/confirm.css" }), dialog);
-  document.body.append(host);
+  const look = make("link", { rel: "stylesheet", href: "/front-door/confirm.css" });
+  host.attachShadow({ mode: "open" }).append(look, dialog);
 
   return new Promise((resolve) => {
     let isConfirmed = false;
@@ -48,6 +48,9 @@ function question(why) {
     dialog.addEventListener("close", () => { host.remove(); resolve(isConfirmed); });
     for (const kind of ["keydown", "keyup"]) dialog.addEventListener(kind, (event) => event.stopPropagation());   // not a key of the page
     if (hasKeys()) void prepare("passkey/question");
-    dialog.showModal();
+    const show = () => dialog.showModal();                   // with its look: else the buttons move under the finger
+    look.addEventListener("load", show, { once: true });
+    look.addEventListener("error", show, { once: true });
+    document.body.append(host);
   });
 }
