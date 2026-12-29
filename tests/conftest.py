@@ -3,10 +3,12 @@
 import importlib.util
 import os
 import sys
+from pathlib import Path
 
 if importlib.util.find_spec("fido2") is None and not os.environ.get("GITHUB_ACTIONS"):
     sys.stderr.write("fido2 is not here, so only the pure parts are tested. The whole check needs uv.\n")
-    collect_ignore_glob = ["test_[!hlv]*.py", "test_house.py"]
+    PURE = {"test_head.py", "test_limits.py", "test_settings.py", "test_visitor.py"}
+    collect_ignore = [file.name for file in Path(__file__).parent.glob("test_*.py") if file.name not in PURE]
 else:
     import pytest
     from door import Running, Standin
