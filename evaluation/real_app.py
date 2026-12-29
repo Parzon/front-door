@@ -52,13 +52,15 @@ def with_silence(speech: Path, file: Path) -> Path:
     return file
 
 
-def start_orchestrator(source: Path, web: Path, work: Path) -> subprocess.Popen[bytes]:
-    """The real one, with one agent, on a port of its own."""
-    (work / "agents.toml").write_text(AGENTS)
+def start_orchestrator(
+    source: Path, web: Path, work: Path, agents: str = AGENTS, python: Path | None = None
+) -> subprocess.Popen[bytes]:
+    """The real one, with one agent, on a port of its own. `python` is one that has its packages."""
+    (work / "agents.toml").write_text(agents)
     (work / "settings.toml").write_text(
         f'port = {PORT}\nagents = "agents.toml"\nweb = "{web}"\ndata = "{work / "orchestrator"}"\nmeaning = "~/local-ai/models-cpu/embeddings/bge-small-en-v1.5"\n'
     )
-    python = source / ".venv/bin/python"
+    python = python or source / ".venv/bin/python"
     environment = {
         **os.environ,
         "PYTHONPATH": str(source / "src"),
