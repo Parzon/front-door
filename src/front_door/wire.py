@@ -52,6 +52,8 @@ class Wire:
         self._reader, self._writer, self.patience = reader, writer, patience
         self.left = 0
         """Bytes of the present body that have not been read."""
+        self.wants_body = True
+        """False for a HEAD: a body in its answer would be taken for the beginning of the next answer."""
 
     async def next_head(self) -> Head | None:
         """The next request; None when there is no other one. Raises RefusedError."""

@@ -1,9 +1,11 @@
 """Logging in, being refused, being blocked: through the whole door, with a clock that the test moves."""
 
+import socket
 import threading
+import time
 
 import pytest
-from door import HOST, ORIGIN, PASSWORD
+from door import HOST, ORIGIN, PASSWORD, parse, read_all, request
 
 MINUTE, HOUR, DAY = 60, 3600, 24 * 3600
 
@@ -180,6 +182,43 @@ def test_log_out_everywhere_and_a_new_set_up_end_everything(door):
     house.close()
     assert door.ask("GET", "/", headers={"Cookie": cookie}).status == 401
     assert door.post("login", {"password": PASSWORD}).status == 401, "the old password is gone at once"
+
+
+def test_a_login_that_is_under_way_does_not_outlive_a_new_set_up(door, monkeypatch):
+    """The owner runs setup --again because somebody knows the password: at that moment one of his logins is checked."""
+    from front_door import password
+
+    cookie = door.set_up()
+    checked = password.is_right
+
+    def check_slowly(given, kept):
+        right = checked(given, kept)
+        house = door.house()
+        house.begin_set_up(door.clock())
+        house.close()
+        return right
+
+    monkeypatch.setattr(password, "is_right", check_slowly)
+    got = door.post("login", {"password": PASSWORD})
+    assert got.status == 401 and not got.cookie
+    monkeypatch.setattr(password, "is_right", checked)
+    cookie = door.set_up()
+    monkeypatch.setattr(password, "is_right", check_slowly)
+    assert door.post("login", {"password": PASSWORD}, cookie).status == 401, "nor does it confirm a session"
+
+
+def test_a_question_that_comes_slowly_does_not_outlive_its_session(door):
+    """The head arrives with a good session, the body only after all sessions were ended."""
+    cookie = door.set_up()
+    raw = request("POST", "/front-door/passkey/offer", b"{}", {"Cookie": cookie})
+    with socket.create_connection(("127.0.0.1", door.port), timeout=5) as connection:
+        connection.sendall(raw[:-1])
+        time.sleep(0.1)
+        house = door.house()
+        house.begin_set_up(door.clock())
+        house.close()
+        connection.sendall(raw[-1:])
+        assert parse(read_all(connection)).status == 401
 
 
 def test_the_record_says_what_happened_and_no_secret(door, tmp_path):

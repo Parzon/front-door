@@ -187,6 +187,17 @@ def test_two_requests_on_one_connection_stay_two(door, standin, cookie):
     assert [taken.first.split()[1] for taken in standin.taken] == ["/api/say", "/second"]
 
 
+def test_the_answer_to_head_never_has_a_body(door, standin, cookie):
+    """A body after it would be read as the beginning of the next answer on the same connection."""
+    standin.close()
+    for headers in ({}, cookie, {"Host": "wrong.example"}):
+        for path in ("/", "/api/x", "/front-door/", "/front-door/x", "/app.webmanifest"):
+            one = request("HEAD", path, headers=headers, close=False)
+            raw = door.raw(one + request("GET", "/front-door/ask.js"))
+            first, _, rest = raw.partition(b"\r\n\r\n")
+            assert rest == b"" or rest.startswith(b"HTTP/1.1 "), (path, rest[:60])
+
+
 def test_a_head_that_is_too_long_or_too_slow(door):
     long = f"GET / HTTP/1.1\r\nHost: {HOST}\r\nX: {'a' * 40000}\r\n\r\n".encode()
     assert parse(door.raw(long)).status == 431

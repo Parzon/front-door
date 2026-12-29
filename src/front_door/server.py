@@ -90,6 +90,7 @@ class Door:
             head = await wire.next_head()
             if head is None:
                 return False
+            wire.wants_body = head.method != "HEAD"
             wire.left = body_length(head)
             await self._route(head, wire)
             return (head.get("connection") or "").lower() != "close" and await wire.skip_body()
@@ -128,7 +129,7 @@ class Door:
             )
             return
         if head.method == "POST" and head.path.startswith(ROOT) and wire.left <= SMALL:
-            await self._ask_desk(head, wire, Visit(address, device_of(head.get("user-agent") or ""), session))
+            await self._ask_desk(head, wire, address, token if session else None)
         elif head.method in ("GET", "HEAD") and head.path in OPEN:
             await self._page(head, wire, OPEN[head.path])
         elif session is None:
@@ -198,13 +199,12 @@ class Door:
             if not self._running[session.id]:
                 del self._running[session.id]
 
-    async def _ask_desk(self, head: Head, wire: Wire, visit: Visit) -> None:
+    async def _ask_desk(self, head: Head, wire: Wire, address: str, token: str | None) -> None:
         if (head.get("content-type") or "").partition(";")[0].strip().lower() != "application/json":
             raise RefusedError(415, "the body must be JSON")
-        if visit.session:
-            body = await wire.small_body(wire.left)
-        else:
-            body = await self._body_of_stranger(wire, visit.address)
+        body = await (wire.small_body(wire.left) if token else self._body_of_stranger(wire, address))
+        session = self._house.sessions.find(token, self._clock())  # the body may have taken seconds
+        visit = Visit(address, device_of(head.get("user-agent") or ""), session)
         reply = await self._desk.answer(head.path, visit, body)
         if reply:
             await self._reply(wire, reply)
@@ -240,9 +240,8 @@ class Door:
     ) -> None:
         keeps = page.content_type.startswith(("image/", "font/"))
         cache = "private, max-age=86400" if keeps else "no-store, no-transform"
-        body = page.body if head.method != "HEAD" else b""
         mark = "in" if head.path == HOME and status == 200 else "login"
-        await self._send(wire, status, page.content_type, body, cookie, cache, mark, len(page.body))
+        await self._send(wire, status, page.content_type, page.body, cookie, cache, mark)
 
     async def _json(
         self,
@@ -267,11 +266,10 @@ class Door:
         headers: Headers = (),
         cache: str = "no-store",
         mark: str = "in",
-        length: int | None = None,
     ) -> None:
         own: Headers = (
             ("Content-Type", content_type),
-            ("Content-Length", str(len(body) if length is None else length)),
+            ("Content-Length", str(len(body))),
             ("Cache-Control", cache),
             ("Content-Security-Policy", POLICY),
             ("X-Content-Type-Options", "nosniff"),
@@ -284,7 +282,7 @@ class Door:
             *(self._places if mark == "in" else ()),
             *self._https,
         )
-        await wire.write(head_bytes(status, (*own, *headers)) + body)
+        await wire.write(head_bytes(status, (*own, *headers)) + (body if wire.wants_body else b""))
 
 
 def _comes_from_elsewhere(head: Head) -> bool:
